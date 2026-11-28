@@ -308,6 +308,11 @@ fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
                 else -> all.filter { it.group == group }
             }
         }
+        // Catégorie « Matchs du jour » du serveur : une vraie liste de matchs (heure, score, équipes, chaînes)
+        if (group?.startsWith("⚽") == true) {
+            LumioMatchList(client = client, onPlay = { play(it) })
+            return@Column
+        }
         Text("${shown.size} chaîne${if (shown.size > 1) "s" else ""} · appui long pour ajouter aux favoris", color = NuvioTheme.colors.TextTertiary, style = MaterialTheme.typography.labelMedium)
         LazyVerticalGrid(
             columns = GridCells.Fixed(6),

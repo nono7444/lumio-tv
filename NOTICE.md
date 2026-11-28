@@ -63,3 +63,4 @@ Le code source complet est disponible dans ce dépôt, conformément à la GPL v
 - Live TV : sources et chaînes gardées sur la box et affichées tout de suite, mises à jour en arrière-plan ; catégories du serveur Lumio dans son ordre (LumioLiveScreen.kt).
 - Live TV : la liste du serveur Lumio (avec la catégorie « Matchs du jour ») est rafraîchie toutes les 30 min en arrière-plan (LumioLiveScreen.kt).
 - Live TV : animation de mise en réserve (spinner façon Google + progression en quatre couleurs) avant d'ouvrir une chaîne du serveur Lumio (LumioGoogleSpinner.kt, LumioLiveScreen.kt) — code original Lumio.
+- Live TV : « Matchs du jour » affiché en liste lisible (heure ou score en direct, équipes avec logos, compétition, chaînes à choisir) au lieu de vignettes (LumioMatchList.kt, LumioLiveScreen.kt, LumioClient.kt) — code original Lumio.

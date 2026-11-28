@@ -218,6 +218,9 @@ class LumioClient(private val context: Context) {
     /** Sources Live TV du compte (ajoutées sur le téléphone). */
     suspend fun liveSources(): JSONObject = JSONObject(call("GET", "/api/live/sources"))
 
+    /** Matchs du jour (scores, chaînes de diffusion reliées à l'IPTV du serveur). */
+    suspend fun iptvMatches(): JSONObject = JSONObject(call("GET", "/api/iptv/matches", readTimeoutMs = 60000))
+
     /** Moyennes des notes de la famille (clés « movie:123 », « tv:123 » et « imdb:tt… »). */
     suspend fun ratingSummary(): JSONObject = JSONObject(call("GET", "/api/ratings/summary"))
 
