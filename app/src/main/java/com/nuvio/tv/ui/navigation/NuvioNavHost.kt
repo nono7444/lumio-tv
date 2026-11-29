@@ -1253,6 +1253,23 @@ private fun PlaybackNavHost(
             )
         }
 
+        // Lumio : matchs du jour (tous les sports), avec les chaînes de l'IPTV du serveur
+        composable(Screen.LumioMatches.route) {
+            com.nuvio.tv.ui.screens.lumio.LumioMatchesScreen(
+                onPlay = { ch ->
+                    navController.navigate(
+                        Screen.Player.createRoute(
+                            streamUrl = ch.url,
+                            title = ch.name,
+                            streamName = "Live TV",
+                            headers = ch.headers.takeIf { it.isNotEmpty() },
+                            logo = ch.logo
+                        )
+                    )
+                }
+            )
+        }
+
         // Lumio : calendrier des sorties VOD (radar amtVOD, comme sur le téléphone)
         composable(Screen.LumioCalendar.route) {
             com.nuvio.tv.ui.screens.lumio.LumioCalendarScreen(

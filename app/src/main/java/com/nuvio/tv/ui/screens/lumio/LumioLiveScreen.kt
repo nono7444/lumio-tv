@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -150,51 +151,12 @@ fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
     var channels by remember { mutableStateOf<List<LiveChannel>?>(null) }
     var group by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    // Chaîne du serveur Lumio en cours de mise en réserve (animation avant d'ouvrir le lecteur)
-    var warming by remember { mutableStateOf<LiveChannel?>(null) }
-    var warmBuffered by remember { mutableStateOf(0f) }
-    var warmWant by remember { mutableStateOf(15f) }
-    var warmError by remember { mutableStateOf<String?>(null) }
-    fun play(ch: LiveChannel) {
-        if (warming != null) return
-        if (ch.url.contains("/api/iptv/r/") && ch.url.endsWith(".ts")) {
-            warmBuffered = 0f
-            warmError = null
-            warming = ch
-        } else onPlay(ch)
-    }
-    LaunchedEffect(warming) {
-        val ch = warming ?: return@LaunchedEffect
-        val base = ch.url.removeSuffix(".ts")
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                fun get(u: String): Pair<Int, String> {
-                    val c = URL(u).openConnection() as HttpURLConnection
-                    c.connectTimeout = 15_000
-                    c.readTimeout = 30_000
-                    return try {
-                        val code = c.responseCode
-                        code to ((if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: "")
-                    } finally { c.disconnect() }
-                }
-                val (wc, wb) = get("$base/warm")
-                if (wc !in 200..299) throw IllegalStateException(runCatching { JSONObject(wb).optString("error") }.getOrNull()?.ifBlank { null } ?: "Erreur $wc")
-                val t0 = System.currentTimeMillis()
-                while (warming === ch) {
-                    val st = JSONObject(get("$base/state").second)
-                    st.optString("error").takeIf { it.isNotBlank() && it != "null" }?.let { throw IllegalStateException(it) }
-                    warmBuffered = st.optDouble("buffered", 0.0).toFloat()
-                    warmWant = st.optDouble("want", 15.0).toFloat()
-                    if (st.optBoolean("ready") || (!st.optBoolean("open") && System.currentTimeMillis() - t0 > 3000) || System.currentTimeMillis() - t0 > 60_000) break
-                    Thread.sleep(400)
-                }
-            }
-        }
-        if (warming !== ch) return@LaunchedEffect
-        result.onSuccess { warming = null; onPlay(ch) }
-            .onFailure { warmError = it.message ?: "Chaîne indisponible" }
-    }
-    androidx.activity.compose.BackHandler(enabled = warming != null) { warming = null }
+    // Chaîne du serveur Lumio : mise en réserve anti-coupure avant le lecteur (LumioWarm.kt)
+    val warm = rememberLumioWarm(onPlay)
+    fun play(ch: LiveChannel) = warm.play(ch)
+    // Appui long : options de la chaîne (qualité, favori), comme « maintenir OK » sur IPTV Deck
+    var menu by remember { mutableStateOf<LiveEntry?>(null) }
+    androidx.activity.compose.BackHandler(enabled = menu != null && warm.warming == null) { menu = null }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet()) }
     var reload by remember { mutableStateOf(0) }
 
@@ -233,9 +195,9 @@ fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
             channels = list
             val groups = list.map { it.group }.distinct()
             val g0 = group
-            if (g0 == null || g0 !in groups + listOf(FAVORITES, ALL)) group = when {
+            if (g0 == null || g0 !in groups + listOf(FAVORITES, ALL) || g0.startsWith("⚽")) group = when {
                 favorites.any { f -> list.any { it.key == f } } -> FAVORITES
-                src.id.startsWith("lumio-relay") -> groups.firstOrNull() ?: ALL
+                src.id.startsWith("lumio-relay") -> groups.firstOrNull { !it.startsWith("⚽") && !it.contains("Matchs du jour", true) } ?: ALL
                 else -> groups.firstOrNull(::isFrench) ?: groups.firstOrNull() ?: ALL
             }
         }
@@ -293,7 +255,7 @@ fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
         }
         val groups = remember(all, favorites) {
             // Sources du serveur Lumio : catégories dans l'ordre du serveur (Généralistes, 4K, Sport…)
-            val g = all.map { it.group }.distinct().let { d ->
+            val g = all.map { it.group }.filterNot { it.startsWith("⚽") || it.contains("Matchs du jour", true) }.distinct().let { d ->
                 if (source?.id?.startsWith("lumio-relay") == true) d else d.sortedWith(compareBy({ !isFrench(it) }, { it.lowercase() }))
             }
             listOfNotNull(FAVORITES.takeIf { favorites.isNotEmpty() }, ALL) + g
@@ -303,83 +265,89 @@ fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
         }
         val shown = remember(all, group, favorites) {
             when (group) {
-                FAVORITES -> all.filter { it.key in favorites }
-                ALL, null -> all.take(3000)
-                else -> all.filter { it.group == group }
+                // Favoris : toutes les versions de la chaîne (une seule est enregistrée)
+                FAVORITES -> mergeVariants(all.filterNot { it.group.startsWith("⚽") }).filter { e -> e.variants.any { it.ch.key in favorites } }
+                ALL, null -> mergeVariants(all.filterNot { it.group.startsWith("⚽") }.take(3000))
+                else -> mergeVariants(all.filter { it.group == group })
             }
         }
-        // Catégorie « Matchs du jour » du serveur : une vraie liste de matchs (heure, score, équipes, chaînes)
-        if (group?.startsWith("⚽") == true) {
-            LumioMatchList(client = client, onPlay = { play(it) })
-            return@Column
-        }
-        Text("${shown.size} chaîne${if (shown.size > 1) "s" else ""} · appui long pour ajouter aux favoris", color = NuvioTheme.colors.TextTertiary, style = MaterialTheme.typography.labelMedium)
+        Text("${shown.size} chaîne${if (shown.size > 1) "s" else ""} · OK pour regarder · appui long : qualité et favoris", color = NuvioTheme.colors.TextTertiary, style = MaterialTheme.typography.labelMedium)
         LazyVerticalGrid(
             columns = GridCells.Fixed(6),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(bottom = 48.dp, top = 4.dp)
         ) {
-            items(shown, key = { it.key }) { ch ->
+            items(shown, key = { it.key }) { e ->
                 val shape = RoundedCornerShape(14.dp)
+                val fav = e.variants.any { it.ch.key in favorites }
                 Card(
-                    onClick = { play(ch) },
-                    onLongClick = { toggleFavorite(ch) },
+                    onClick = { play(e.default.ch) },
+                    onLongClick = { menu = e },
                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 11f),
                     shape = CardDefaults.shape(shape),
                     border = CardDefaults.border(focusedBorder = Border(border = androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = shape)),
                     scale = CardDefaults.scale(focusedScale = 1.06f),
-                    colors = CardDefaults.colors(containerColor = Color(0xFF1C1C1E), focusedContainerColor = Color(0xFF2C2C2E))
+                    colors = CardDefaults.colors(containerColor = Color(0xFF16171D), focusedContainerColor = Color(0xFF262833))
                 ) {
                     Column(modifier = Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            if (ch.logo != null) {
-                                AsyncImage(model = ch.logo, contentDescription = ch.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                            if (e.logo != null) {
+                                AsyncImage(model = e.logo, contentDescription = e.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                             } else {
-                                Text(ch.name.take(2).uppercase(), color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.headlineSmall)
+                                Text(e.name.take(2).uppercase(), color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.headlineSmall)
                             }
                         }
                         Text(
-                            (if (ch.key in favorites) "★ " else "") + ch.name,
+                            (if (fav) "★ " else "") + e.name,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(top = 6.dp)
                         )
-                    }
-                }
-            }
-        }
-    }
-    warming?.let { ch ->
-        // Mise en réserve : spinner Google, progression en quatre couleurs, « Retour » pour annuler
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xF2000000)), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (warmError == null) LumioGoogleSpinner(size = 84.dp, stroke = 7.dp)
-                Text(ch.name, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                if (warmError != null) {
-                    Text(warmError ?: "", color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-                    Text("Retour pour revenir aux chaînes", color = Color(0x99FFFFFF), style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    Text(
-                        "Mise en réserve contre les coupures… ${warmBuffered.toInt()} / ${warmWant.toInt()} s",
-                        color = Color(0xCCFFFFFF),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(320.dp).height(8.dp)) {
-                        LumioGoogleColors.forEachIndexed { i, c ->
-                            val part = ((warmBuffered / warmWant.coerceAtLeast(1f)) * 4f - i).coerceIn(0f, 1f)
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color(0x26FFFFFF), RoundedCornerShape(4.dp))) {
-                                Box(modifier = Modifier.fillMaxWidth(part).fillMaxHeight().background(c, RoundedCornerShape(4.dp)))
-                            }
+                        // Qualités disponibles (4K · FHD · HD) : la première est celle lancée par OK
+                        if (e.variants.size > 1 || e.variants[0].quality.isNotEmpty()) {
+                            Text(
+                                e.variants.joinToString(" · ") { it.quality.ifEmpty { "STD" } },
+                                color = Color(0x99FFFFFF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
                     }
-                    Text("Retour pour annuler", color = Color(0x80FFFFFF), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
     }
+    menu?.let { e ->
+        val firstFocus = remember(e) { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(e) { runCatching { firstFocus.requestFocus() } }
+        // Options de la chaîne : choisir la qualité, ajouter / retirer des favoris
+        val fav = e.variants.any { it.ch.key in favorites }
+        Box(modifier = Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier.width(420.dp).background(Color(0xFF16171D), RoundedCornerShape(20.dp)).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(e.name, color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+                e.variants.forEachIndexed { i, v ->
+                    MenuButton(
+                        "▶  Regarder en ${v.quality.ifEmpty { "qualité standard" }}",
+                        if (i == 0) Modifier.focusRequester(firstFocus) else Modifier
+                    ) { menu = null; play(v.ch) }
+                }
+                MenuButton(if (fav) "★  Retirer des favoris" else "☆  Ajouter aux favoris") {
+                    favorites = if (fav) favorites - e.variants.map { it.ch.key }.toSet() else favorites + e.default.ch.key
+                    prefs.edit().putStringSet("favorites", favorites).apply()
+                    menu = null
+                }
+                MenuButton("Fermer") { menu = null }
+            }
+        }
+    }
+    LumioWarmOverlay(warm)
     }
 }
 
@@ -397,3 +365,49 @@ private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
     ) { Text(label, maxLines = 1) }
 }
 
+
+@Composable
+private fun MenuButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().height(48.dp),
+        colors = ButtonDefaults.colors(
+            containerColor = Color(0x1FFFFFFF),
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black
+        )
+    ) { Text(label, maxLines = 1) }
+}
+
+// ——— Variantes d'une même chaîne (« TF1 · 4K », « TF1 · FHD », « TF1 · HD ») réunies en une seule tuile ———
+data class LiveVariant(val ch: LiveChannel, val quality: String)
+data class LiveEntry(val key: String, val name: String, val logo: String?, val variants: List<LiveVariant>) {
+    /** Lancée par OK : la Full HD (la plus stable), sinon la HD, sinon la meilleure */
+    val default: LiveVariant get() = variants.firstOrNull { it.quality == "FHD" } ?: variants.firstOrNull { it.quality == "HD" } ?: variants.first()
+}
+private val QUALITY = Regex("""^(.*?)\s*(?:[·|]|\s-)\s*(8K|4K|UHD|FHD|HD|SD|HEVC|H265|RAW|1080p?|720p?)\s*$""", RegexOption.IGNORE_CASE)
+private val Q_ORDER = listOf("8K", "4K", "UHD", "FHD", "HD", "HEVC", "H265", "RAW", "SD", "")
+
+fun splitVariant(name: String): Pair<String, String> {
+    val m = QUALITY.find(name) ?: return name.trim() to ""
+    val base = m.groupValues[1].trim()
+    if (base.isEmpty()) return name.trim() to ""
+    val q = m.groupValues[2].uppercase().let { if (it.startsWith("1080")) "FHD" else if (it.startsWith("720")) "HD" else it }
+    return base to q
+}
+
+fun mergeVariants(list: List<LiveChannel>): List<LiveEntry> {
+    val by = LinkedHashMap<String, MutableList<LiveVariant>>()
+    val names = HashMap<String, String>()
+    for (ch in list) {
+        val (base, q) = splitVariant(ch.name)
+        val k = "${ch.group}|${base.lowercase()}"
+        by.getOrPut(k) { mutableListOf() } += LiveVariant(ch, q)
+        names.putIfAbsent(k, base)
+    }
+    return by.map { (k, vs) ->
+        val sorted = vs.sortedBy { v -> Q_ORDER.indexOf(v.quality).let { if (it < 0) Q_ORDER.size else it } }
+        LiveEntry(key = k, name = names[k] ?: sorted.first().ch.name, logo = sorted.firstNotNullOfOrNull { it.ch.logo }, variants = sorted)
+    }
+}
