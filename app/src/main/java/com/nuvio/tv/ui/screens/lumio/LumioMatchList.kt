@@ -112,7 +112,7 @@ private fun saveTeams(prefs: android.content.SharedPreferences, teams: List<FavT
 private enum class Filter { TV, ALL, FAV }
 
 @Composable
-fun LumioMatchesScreen(onPlay: (LiveChannel) -> Unit) {
+fun LumioMatchesScreen(onPlay: (LiveChannel) -> Unit, showTitle: Boolean = true) {
     val context = LocalContext.current
     val client = remember { LumioClient.get(context) }
     val prefs = remember { context.getSharedPreferences("lumio_live", Context.MODE_PRIVATE) }
@@ -159,8 +159,8 @@ fun LumioMatchesScreen(onPlay: (LiveChannel) -> Unit) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Matchs", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+        Column(modifier = Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = if (showTitle) 28.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (showTitle) Text("Matchs", style = MaterialTheme.typography.headlineLarge, color = Color.White)
             val all = matches
             if (all == null) {
                 Text(error ?: "Chargement des matchs du jour…", color = Color(0xB3FFFFFF))

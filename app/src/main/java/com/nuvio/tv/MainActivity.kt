@@ -56,7 +56,6 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1100,7 +1099,6 @@ open class MainActivity : ComponentActivity() {
                             add(Screen.Search.route)
                             add(Screen.Library.route)
                             add(Screen.LumioLive.route)
-                            add(Screen.LumioMatches.route)
                             add(Screen.LumioWatchlist.route)
                             add(Screen.LumioCalendar.route)
                             add(Screen.Settings.route)
@@ -1160,14 +1158,6 @@ open class MainActivity : ComponentActivity() {
                                     route = Screen.LumioLive.route,
                                     label = "Live TV",
                                     icon = Icons.Default.LiveTv
-                                )
-                            )
-                            // Lumio : matchs du jour, tous les sports, et mes équipes
-                            add(
-                                DrawerItem(
-                                    route = Screen.LumioMatches.route,
-                                    label = "Matchs",
-                                    icon = Icons.Default.SportsSoccer
                                 )
                             )
                             // Lumio : liste « À voir » (la même que sur le téléphone)

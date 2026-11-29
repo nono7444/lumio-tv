@@ -141,8 +141,42 @@ private suspend fun loadChannels(context: Context, src: LiveSourceInfo, force: B
     parseM3u(text, src.id)
 }
 
+/** Live TV : un seul onglet du menu, avec en haut « Chaînes » et « Matchs » (moins d'onglets dans la barre latérale). */
 @Composable
 fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.padding(start = 48.dp, end = 48.dp, top = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Live TV", style = MaterialTheme.typography.headlineLarge, color = NuvioTheme.colors.TextPrimary, modifier = Modifier.padding(end = 16.dp))
+            TabPill("📺  Chaînes", tab == 0) { tab = 0 }
+            TabPill("⚽  Matchs", tab == 1) { tab = 1 }
+        }
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (tab == 0) LumioChannels(onPlay) else LumioMatchesScreen(onPlay, showTitle = false)
+        }
+    }
+}
+
+@Composable
+private fun TabPill(label: String, on: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.height(44.dp),
+        colors = ButtonDefaults.colors(
+            containerColor = if (on) Color.White else Color(0x22FFFFFF),
+            contentColor = if (on) Color.Black else Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black
+        )
+    ) { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) }
+}
+
+@Composable
+private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
     val context = LocalContext.current
     val client = remember { LumioClient.get(context) }
     val prefs = remember { context.getSharedPreferences("lumio_live", Context.MODE_PRIVATE) }
@@ -223,8 +257,7 @@ fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Live TV", style = MaterialTheme.typography.headlineLarge, color = NuvioTheme.colors.TextPrimary)
+    Column(modifier = Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val list = sources
         if (list == null) {
             Text("Chargement…", color = NuvioTheme.colors.TextSecondary)
