@@ -64,7 +64,7 @@ private data class MatchRow(
     val id: String, val title: String, val sport: String, val comp: String?, val home: String?, val away: String?,
     val homeId: String?, val awayId: String?,
     val homeLogo: String?, val awayLogo: String?, val score: String?, val clock: String?, val hour: String,
-    val live: Boolean, val tv: List<String>, val channels: List<MatchChan>
+    val live: Boolean, val done: Boolean, val tv: List<String>, val channels: List<MatchChan>
 )
 private data class FavTeam(val id: String, val name: String, val logo: String?, val sport: String)
 
@@ -88,8 +88,14 @@ private fun teamKey(t: String?): String =
         .trim()
 
 private fun MatchRow.favOf(teams: List<FavTeam>): Boolean = teams.any { t ->
-    (homeId != null && homeId == t.id) || (awayId != null && awayId == t.id) ||
-        teamKey(t.name).let { k -> k.isNotEmpty() && (teamKey(home) == k || teamKey(away) == k) }
+    val k = teamKey(t.name)
+    when {
+        (homeId != null && homeId == t.id) || (awayId != null && awayId == t.id) -> true
+        k.isEmpty() -> false
+        home != null || away != null -> teamKey(home) == k || teamKey(away) == k
+        // Programme du guide TV (« Rugby : Angleterre - France ») : le nom dans le titre, même sport
+        else -> (t.sport.isEmpty() || t.sport == sport || sport == "Sport" || sport == "Autres sports") && " ${teamKey(title)} ".contains(" $k ")
+    }
 }
 
 private fun loadTeams(prefs: android.content.SharedPreferences): List<FavTeam> = runCatching {
@@ -135,7 +141,7 @@ fun LumioMatchesScreen(onPlay: (LiveChannel) -> Unit) {
                             id = m.optString("id"), title = m.optString("title"), sport = m.optString("sport"), comp = m.str("comp"),
                             home = m.str("home"), away = m.str("away"), homeId = m.str("homeId"), awayId = m.str("awayId"),
                             homeLogo = m.str("homeLogo"), awayLogo = m.str("awayLogo"),
-                            score = m.str("score"), clock = m.str("clock"), hour = m.optString("hour"), live = m.optBoolean("live"),
+                            score = m.str("score"), clock = m.str("clock"), hour = m.optString("hour"), live = m.optBoolean("live"), done = m.optBoolean("done"),
                             tv = (0 until (tv?.length() ?: 0)).map { tv!!.optString(it) }, channels = chans
                         )
                     }
@@ -178,7 +184,7 @@ fun LumioMatchesScreen(onPlay: (LiveChannel) -> Unit) {
                 (sport == null || m.sport == sport) && when (filter) {
                     Filter.FAV -> m.favOf(teams)
                     Filter.ALL -> true
-                    Filter.TV -> m.channels.isNotEmpty()
+                    Filter.TV -> !m.done && m.channels.isNotEmpty()
                 }
             }
             val top = if (filter != Filter.FAV && sport == null) mine.filter { it.channels.isNotEmpty() || filter == Filter.ALL } else emptyList()
@@ -187,7 +193,8 @@ fun LumioMatchesScreen(onPlay: (LiveChannel) -> Unit) {
             val sections = buildList {
                 if (top.isNotEmpty()) add("★ Mes équipes" to top)
                 rest.filter { it.live }.takeIf { it.isNotEmpty() }?.let { add("● En direct" to it) }
-                rest.filterNot { it.live }.groupBy { "${icon(it.sport)} ${it.comp ?: it.sport}" }.forEach { (k, v) -> add(k to v) }
+                rest.filterNot { it.live || it.done }.groupBy { "${icon(it.sport)} ${it.comp ?: it.sport}" }.forEach { (k, v) -> add(k to v) }
+                rest.filter { it.done }.takeIf { it.isNotEmpty() }?.let { add("✓ Terminés" to it) }
             }
             if (sections.isEmpty()) {
                 Text(
@@ -253,6 +260,9 @@ private fun MatchLine(m: MatchRow, fav: Boolean, onPlay: (LiveChannel) -> Unit) 
                     Text("DIRECT", color = Color(0xFFEA4335), fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge)
                 }
                 m.clock?.let { Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelMedium) }
+            } else if (m.done) {
+                Text("Terminé", color = Color(0x99FFFFFF), fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+                Text(m.hour, color = Color(0x80FFFFFF), style = MaterialTheme.typography.labelMedium)
             } else {
                 Text(m.hour, color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
             }
@@ -278,9 +288,9 @@ private fun MatchLine(m: MatchRow, fav: Boolean, onPlay: (LiveChannel) -> Unit) 
             Text(m.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         }
         // Chaînes : OK pour regarder ; sinon le diffuseur connu
-        if (m.channels.isEmpty()) {
+        if (m.channels.isEmpty() || m.done) {
             Text(
-                if (m.tv.isNotEmpty()) "📺 ${m.tv.joinToString(" · ")}" else "Pas de diffusion TV connue",
+                if (m.done) "" else if (m.tv.isNotEmpty()) "📺 ${m.tv.joinToString(" · ")}" else "Pas de diffusion TV connue",
                 color = Color(0x80FFFFFF), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
                 style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(420.dp)
             )
