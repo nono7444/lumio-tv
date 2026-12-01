@@ -98,6 +98,10 @@ class LumioMediaState internal constructor(
     val playable: Boolean
         get() = media?.let { it.status == MediaStatus.AVAILABLE || it.status == MediaStatus.PARTIALLY_AVAILABLE } == true
 
+    /** Série sortie mais absente de Jellyfin : lue en streaming (« Lire »), « Télécharger la série » en option. */
+    val streamSeries: Boolean
+        get() = type == "tv" && media != null && !playable && release?.upcoming != true
+
     /** Demande validée en cours (recherche, téléchargement, import…). */
     val active: LumioRequest? get() = media?.requests?.firstOrNull { it.status == RequestStatus.APPROVED }
     val pending: LumioRequest? get() = media?.requests?.firstOrNull { it.status == RequestStatus.PENDING }
@@ -168,12 +172,13 @@ private val Orange = Color(0xFFFF9F0A)
 fun LumioPrimaryButton(
     state: LumioMediaState,
     focusRequester: FocusRequester? = null,
-    onFocused: () -> Unit = {}
+    onFocused: () -> Unit = {},
+    secondary: Boolean = false
 ) {
     var dialog by remember { mutableStateOf(false) }
     // Pas encore sorti (cinéma, date numérique à venir) : « Demander » ; déjà sorti : « Télécharger »
     val notOut = state.release?.upcoming == true
-    val verb = if (notOut) "Demander" else "Télécharger"
+    val verb = if (notOut) "Demander" else if (secondary && state.type == "tv") "Télécharger la série" else "Télécharger"
     val scope = rememberCoroutineScope()
     val active = state.active
     val pending = state.pending
@@ -232,7 +237,14 @@ fun LumioPrimaryButton(
                         if (fill > 0f) drawRect(tint.copy(alpha = 0.85f), size = Size(size.width * fill.coerceIn(0f, 1f), size.height))
                     }
                 },
-            colors = if (isRequest) {
+            colors = if (isRequest && secondary) {
+                ButtonDefaults.colors(
+                    containerColor = Color(0x22FFFFFF),
+                    contentColor = Color.White,
+                    focusedContainerColor = Color.White,
+                    focusedContentColor = Color.Black
+                )
+            } else if (isRequest) {
                 ButtonDefaults.colors(
                     containerColor = Color.White,
                     contentColor = Color.Black,
@@ -317,7 +329,13 @@ fun LumioPrimaryButton(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun LumioRequestButton(state: LumioMediaState, onFocused: () -> Unit = {}) {
-    if (state.media == null || !state.playable) return
+    if (state.media == null) return
+    // Série lue en streaming : « Télécharger la série » en bouton secondaire, après les autres
+    if (state.streamSeries && (state.canRequest || state.active != null || state.pending != null)) {
+        LumioPrimaryButton(state = state, onFocused = onFocused, secondary = true)
+        return
+    }
+    if (!state.playable) return
     if (state.type == "tv" && (state.canRequest || state.active != null || state.pending != null)) {
         LumioPrimaryButton(state = state, onFocused = onFocused)
     }

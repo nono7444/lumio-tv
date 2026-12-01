@@ -292,7 +292,8 @@ fun HeroContentSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Lumio : titre absent du serveur → « Télécharger » ou « Demander », puis la progression du téléchargement à la place de « Lire »
-                        if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.media != null && !lumio.playable) {
+                        // Série sortie mais absente : « Lire » en streaming (comme sur le téléphone), « Télécharger » plus loin
+                        if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.media != null && !lumio.playable && !lumio.streamSeries) {
                             // Titre absent : « Télécharger » s'il est sorti, sinon « Demander » avec la date (plus de streaming)
                             LumioPrimaryButton(
                                 state = lumio,

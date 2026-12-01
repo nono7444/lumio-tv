@@ -68,3 +68,4 @@ Le code source complet est disponible dans ce dépôt, conformément à la GPL v
 - Nouvel onglet « Matchs » dans le menu : tous les sports du jour (foot, rugby, tennis, F1, basket, UFC…), en direct puis par compétition, équipes favorites choisies sur la TV et mises en tête (fichiers LumioMatchList.kt, Screen.kt, NuvioNavHost.kt, MainActivity.kt, LumioClient.kt).
 - Menu allégé : « Matchs » n'est plus un onglet du menu, il est dans « Live TV » (boutons Chaînes / Matchs en haut) (fichiers LumioLiveScreen.kt, LumioMatchList.kt, MainActivity.kt).
 - Séries absentes de Jellyfin : flux « Lumio · streaming » demandé au serveur Lumio (TorBox, AllDebrid, WAStream), sans téléchargement, avec reprise de la position (fichiers StreamRepositoryImpl.kt, LumioClient.kt).
+- Fiche d'une série absente de Jellyfin : « Lire » en streaming par défaut, « Télécharger la série » en bouton secondaire (fichiers HeroSection.kt, LumioRequestButton.kt).
