@@ -256,8 +256,12 @@ class StreamRepositoryImpl @Inject constructor(
                 // Channel to receive results as they complete
                 val resultChannel = Channel<AddonStreams>(Channel.UNLIMITED)
                 
+                // Lumio : titre absent de Jellyfin (séries supprimées du serveur…) → streaming par le serveur Lumio
+                val lumioStreaming = com.nuvio.tv.lumio.LumioMode.ENABLED && !continuePluginOnly
                 // Track number of pending jobs
-                val totalJobs = streamAddons.size + 1 + serverSources.size
+                val totalJobs = streamAddons.size + 1 + serverSources.size + (if (lumioStreaming) 1 else 0)
+                val serverFound = java.util.concurrent.atomic.AtomicBoolean(false)
+                val serverJobs = mutableListOf<kotlinx.coroutines.Job>()
                 val completedJobs = java.util.concurrent.atomic.AtomicInteger(0)
 
                 // Launch addon jobs
@@ -319,10 +323,11 @@ class StreamRepositoryImpl @Inject constructor(
                 }
 
                 serverSources.forEach { source ->
-                    launch {
+                    serverJobs += launch {
                         try {
                             val streams = source.load()
                             if (streams.isNotEmpty()) {
+                                serverFound.set(true)
                                 resultChannel.send(AddonStreams(addonName = source.name, addonLogo = null, streams = streams))
                             } else {
                                 attemptedFailures += StreamAttemptFailure(
@@ -342,6 +347,55 @@ class StreamRepositoryImpl @Inject constructor(
                             if (completedJobs.incrementAndGet() >= totalJobs) {
                                 resultChannel.close()
                             }
+                        }
+                    }
+                }
+
+                if (lumioStreaming) launch {
+                    try {
+                        // D'abord Jellyfin ; s'il n'a rien, le serveur Lumio cherche un flux (TorBox, AllDebrid, WAStream)
+                        serverJobs.forEach { it.join() }
+                        if (serverFound.get()) return@launch
+                        val tmdb = tmdbService.ensureTmdbId(videoId, type)?.toIntOrNull() ?: return@launch
+                        val isTv = type == "series" || type == "tv"
+                        if (!isTv) return@launch // films : demande / téléchargement comme avant
+                        val (s, e) = if (isTv) resolvePluginSeasonEpisode(videoId = videoId, season = season, episode = episode) else (null to null)
+                        if (isTv && (s == null || e == null)) return@launch
+                        val client = com.nuvio.tv.lumio.LumioClient.get(context)
+                        val w = client.watchNow(
+                            type = if (isTv) "tv" else "movie", tmdbId = tmdb, season = s, episode = e,
+                            title = "", year = null, poster = null, backdrop = null, streamOnly = isTv
+                        )
+                        com.nuvio.tv.lumio.LumioStreamSession.current = com.nuvio.tv.lumio.LumioStreamSession.Session(
+                            url = w.url, type = if (isTv) "tv" else "movie", tmdbId = tmdb, season = s, episode = e, title = ""
+                        )
+                        val label = listOfNotNull("Lumio · streaming", w.origin.ifBlank { null }).joinToString(" · ")
+                        resultChannel.send(
+                            AddonStreams(
+                                addonName = "Lumio",
+                                addonLogo = null,
+                                streams = listOf(
+                                    Stream(
+                                        name = label,
+                                        title = listOfNotNull(w.quality, w.language).joinToString(" · ").ifBlank { "Lecture en streaming" },
+                                        description = if (isTv) "Rien ne se télécharge" else null,
+                                        url = w.url, ytId = null, infoHash = null, fileIdx = null, externalUrl = null,
+                                        behaviorHints = null, addonName = "Lumio", addonLogo = null, quality = w.quality
+                                    )
+                                )
+                            )
+                        )
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        Log.e(TAG, "Lumio streaming failed: ${e.message}")
+                        attemptedFailures += StreamAttemptFailure(
+                            addonName = "Lumio · streaming",
+                            kind = StreamFailureKind.REQUEST_FAILED,
+                            detail = e.message ?: "Pas de streaming pour l'instant"
+                        )
+                    } finally {
+                        if (completedJobs.incrementAndGet() >= totalJobs) {
+                            resultChannel.close()
                         }
                     }
                 }
