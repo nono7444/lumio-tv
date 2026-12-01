@@ -35,5 +35,7 @@ internal data class PlaybackAvailability(
         cachedMeta(type, contentId)?.videos?.any { it.id == videoId && it.streams.isNotEmpty() } == true ||
         addons.any { it.enabled && it.supportsStreamResource(type, videoId) } ||
         scrapers.any { it.enabled && it.supportsType(type) } ||
-        serverStreams(type, videoId)
+        serverStreams(type, videoId) ||
+        // Lumio : un épisode absent de Jellyfin se lit en streaming par le serveur Lumio
+        (com.nuvio.tv.lumio.LumioMode.ENABLED && (type == "series" || type == "tv"))
 }
