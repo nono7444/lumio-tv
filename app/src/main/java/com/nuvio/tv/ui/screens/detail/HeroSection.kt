@@ -292,6 +292,13 @@ fun HeroContentSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Lumio : titre absent du serveur → « Télécharger » ou « Demander », puis la progression du téléchargement à la place de « Lire »
+                        // Série en streaming : l'épisode à lire est préparé dès l'ouverture de la fiche (démarrage quasi immédiat)
+                        val prepTmdb = lumio.media?.tmdbId
+                        val prepS = nextToWatch?.nextSeason ?: 1
+                        val prepE = nextToWatch?.nextEpisode ?: 1
+                        if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.streamSeries && prepTmdb != null) {
+                            LaunchedEffect(prepTmdb, prepS, prepE) { lumio.client.watchPrepare(prepTmdb, prepS, prepE) }
+                        }
                         // Série sortie mais absente : « Lire » en streaming (comme sur le téléphone), « Télécharger » plus loin
                         if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.media != null && !lumio.playable && !lumio.streamSeries) {
                             // Titre absent : « Télécharger » s'il est sorti, sinon « Demander » avec la date (plus de streaming)

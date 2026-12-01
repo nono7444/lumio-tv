@@ -316,6 +316,12 @@ class LumioClient(private val context: Context) {
         runCatching { JSONObject(call("GET", "/api/watch/now")).optBoolean("streaming", false) }.getOrDefault(false)
 
     /** Lien de lecture directe d'un titre absent du serveur ; le serveur lance aussi son téléchargement en arrière-plan. */
+    /** Prépare un épisode en avance : la recherche du flux part tout de suite sur le serveur, « Lire » le retrouve prêt. */
+    suspend fun watchPrepare(tmdbId: Int, season: Int, episode: Int) {
+        val body = JSONObject().put("type", "tv").put("tmdbId", tmdbId).put("season", season).put("episode", episode)
+        runCatching { call("POST", "/api/watch/prepare", body) }
+    }
+
     suspend fun watchNow(type: String, tmdbId: Int, season: Int?, episode: Int?, title: String, year: String?, poster: String?, backdrop: String?, quality: Int? = null, streamOnly: Boolean = false): LumioWatchNow {
         val body = JSONObject()
             .put("streamOnly", streamOnly)
