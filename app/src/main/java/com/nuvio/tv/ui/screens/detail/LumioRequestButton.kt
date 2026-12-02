@@ -98,9 +98,10 @@ class LumioMediaState internal constructor(
     val playable: Boolean
         get() = media?.let { it.status == MediaStatus.AVAILABLE || it.status == MediaStatus.PARTIALLY_AVAILABLE } == true
 
-    /** Série sortie mais absente de Jellyfin : lue en streaming (« Lire »), « Télécharger la série » en option. */
+    /** Série sortie : lue en streaming (« Lire »), « Télécharger la série » en option. Ce qui est déjà sur le disque
+     *  ne compte que si la série a été demandée (sinon c'est un reste d'avant, souvent supprimé). */
     val streamSeries: Boolean
-        get() = type == "tv" && media != null && !playable && release?.upcoming != true
+        get() = type == "tv" && media != null && release?.upcoming != true && (!playable || media.requests.isEmpty())
 
     /** Demande validée en cours (recherche, téléchargement, import…). */
     val active: LumioRequest? get() = media?.requests?.firstOrNull { it.status == RequestStatus.APPROVED }

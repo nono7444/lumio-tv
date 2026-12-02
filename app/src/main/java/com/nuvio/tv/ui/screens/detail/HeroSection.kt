@@ -296,6 +296,9 @@ fun HeroContentSection(
                         val prepTmdb = lumio.media?.tmdbId
                         val prepS = nextToWatch?.nextSeason ?: 1
                         val prepE = nextToWatch?.nextEpisode ?: 1
+                        if (com.nuvio.tv.lumio.LumioMode.ENABLED && prepTmdb != null) {
+                            com.nuvio.tv.lumio.LumioStreamFirst.set(prepTmdb, lumio.streamSeries)
+                        }
                         if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.streamSeries && prepTmdb != null) {
                             LaunchedEffect(prepTmdb, prepS, prepE) { lumio.client.watchPrepare(prepTmdb, prepS, prepE) }
                         }

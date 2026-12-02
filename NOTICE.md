@@ -70,3 +70,4 @@ Le code source complet est disponible dans ce dépôt, conformément à la GPL v
 - Séries absentes de Jellyfin : flux « Lumio · streaming » demandé au serveur Lumio (TorBox, AllDebrid, WAStream), sans téléchargement, avec reprise de la position (fichiers StreamRepositoryImpl.kt, LumioClient.kt).
 - Fiche d'une série absente de Jellyfin : « Lire » en streaming par défaut, « Télécharger la série » en bouton secondaire (fichiers HeroSection.kt, LumioRequestButton.kt).
 - Fiche d'une série en streaming : l'épisode à lire est préparé sur le serveur Lumio dès l'ouverture, pour un démarrage quasi immédiat (fichiers HeroSection.kt, LumioClient.kt).
+- Séries jamais demandées sur le disque : toujours lues en streaming par le serveur Lumio, même si Jellyfin garde une trace d'anciens fichiers (nouveau fichier LumioStreamFirst.kt ; fichiers StreamRepositoryImpl.kt, HeroSection.kt, LumioRequestButton.kt).

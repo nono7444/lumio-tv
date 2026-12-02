@@ -322,10 +322,13 @@ class StreamRepositoryImpl @Inject constructor(
                     }
                 }
 
+                // Série en mode streaming (jamais demandée sur le disque) : on ne lit pas Jellyfin, le serveur Lumio s'en charge
+                val streamFirst = lumioStreaming && (type == "series" || type == "tv") &&
+                    com.nuvio.tv.lumio.LumioStreamFirst.has(runCatching { tmdbService.ensureTmdbId(videoId, type) }.getOrNull())
                 serverSources.forEach { source ->
                     serverJobs += launch {
                         try {
-                            val streams = source.load()
+                            val streams = if (streamFirst) emptyList() else source.load()
                             if (streams.isNotEmpty()) {
                                 serverFound.set(true)
                                 resultChannel.send(AddonStreams(addonName = source.name, addonLogo = null, streams = streams))
