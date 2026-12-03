@@ -100,8 +100,9 @@ class LumioMediaState internal constructor(
 
     /** Série sortie : lue en streaming (« Lire »), « Télécharger la série » en option. Ce qui est déjà sur le disque
      *  ne compte que si la série a été demandée (sinon c'est un reste d'avant, souvent supprimé). */
+    // Streaming retiré (3 déc. 2026) : une série se lit depuis le serveur, sinon « Télécharger » / « Demander »
     val streamSeries: Boolean
-        get() = type == "tv" && media != null && release?.upcoming != true && (!playable || media.requests.isEmpty())
+        get() = false
 
     /** Demande validée en cours (recherche, téléchargement, import…). */
     val active: LumioRequest? get() = media?.requests?.firstOrNull { it.status == RequestStatus.APPROVED }

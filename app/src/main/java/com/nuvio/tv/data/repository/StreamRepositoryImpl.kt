@@ -257,7 +257,8 @@ class StreamRepositoryImpl @Inject constructor(
                 val resultChannel = Channel<AddonStreams>(Channel.UNLIMITED)
                 
                 // Lumio : titre absent de Jellyfin (séries supprimées du serveur…) → streaming par le serveur Lumio
-                val lumioStreaming = com.nuvio.tv.lumio.LumioMode.ENABLED && !continuePluginOnly
+                // Streaming par le serveur Lumio retiré (3 déc. 2026) : seulement Jellyfin et les sources habituelles
+                val lumioStreaming = false && com.nuvio.tv.lumio.LumioMode.ENABLED && !continuePluginOnly
                 // Track number of pending jobs
                 val totalJobs = streamAddons.size + 1 + serverSources.size + (if (lumioStreaming) 1 else 0)
                 val serverFound = java.util.concurrent.atomic.AtomicBoolean(false)
