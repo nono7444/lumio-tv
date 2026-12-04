@@ -323,6 +323,21 @@ fun HeroContentSection(
                             }
                         )
 
+                        // Lumio (compte admin) : « Streaming » toujours visible, même si le titre est sur le serveur ou absent.
+                        // Ouvre la liste des sources avec « Lumio · streaming 1080p » et « 4K » (caches TorBox / AllDebrid, WAStream)
+                        if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.media != null) {
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            var canStream by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) { canStream = com.nuvio.tv.lumio.LumioStreamAccess.allowed(ctx) }
+                            if (canStream) {
+                                PlayButton(
+                                    text = "Streaming",
+                                    enabled = true,
+                                    onClick = onPlayClick
+                                )
+                            }
+                        }
+
                         // Lumio : bouton « DL » (Lumio Secour) retiré de la fiche ; « Télécharger » / « Demander » suffit
                         // Notes de la famille retirées ; hors Lumio : « Ajouter à ma liste »
                         if (!com.nuvio.tv.lumio.LumioMode.ENABLED) {

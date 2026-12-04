@@ -13,8 +13,9 @@ object LumioStreamAccess {
         val c = cached
         if (c != null && System.currentTimeMillis() - at < 5 * 60_000) return c
         val v = runCatching { LumioClient.get(context).watchNowEnabled() }.getOrDefault(false)
+        // Un « non » est revérifié vite (serveur pas encore à jour, réseau) ; un « oui » est gardé 5 min
         cached = v
-        at = System.currentTimeMillis()
+        at = if (v) System.currentTimeMillis() else System.currentTimeMillis() - 4 * 60_000
         return v
     }
 }
