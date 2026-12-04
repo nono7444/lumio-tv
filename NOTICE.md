@@ -72,3 +72,4 @@ Le code source complet est disponible dans ce dépôt, conformément à la GPL v
 - Fiche d'une série en streaming : l'épisode à lire est préparé sur le serveur Lumio dès l'ouverture, pour un démarrage quasi immédiat (fichiers HeroSection.kt, LumioClient.kt).
 - Séries jamais demandées sur le disque : toujours lues en streaming par le serveur Lumio, même si Jellyfin garde une trace d'anciens fichiers (nouveau fichier LumioStreamFirst.kt ; fichiers StreamRepositoryImpl.kt, HeroSection.kt, LumioRequestButton.kt).
 - Streaming retiré (3 déc. 2026) : séries lues depuis Jellyfin seulement, sinon « Télécharger » / « Demander » (LumioRequestButton.kt, StreamRepositoryImpl.kt, PlaybackAvailability.kt).
+- Streaming (compte admin) : sources « Lumio · streaming 1080p » et « 4K » pour films et séries, même si le titre est sur Jellyfin (nouveau LumioStreamAccess.kt ; StreamRepositoryImpl.kt, LumioStreamSession).

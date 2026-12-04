@@ -55,11 +55,13 @@ data class LumioWatchNow(val url: String, val quality: String?, val language: St
 object LumioStreamSession {
     data class Session(val url: String, val type: String, val tmdbId: Int, val season: Int?, val episode: Int?, val title: String)
     @Volatile var current: Session? = null
+    /** Plusieurs flux proposés en même temps (1080p, 4K) : la session suit celui qui est lu */
+    val byUrl = java.util.concurrent.ConcurrentHashMap<String, Session>()
     @Volatile private var lastSent = 0L
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     fun report(context: Context, streamUrl: String, positionMs: Long, durationMs: Long) {
-        val s = current ?: return
+        val s = byUrl[streamUrl] ?: current ?: return
         if (s.url != streamUrl || positionMs < 5000L) return
         val now = System.currentTimeMillis()
         if (now - lastSent < 20_000L) return

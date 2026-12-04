@@ -257,10 +257,11 @@ class StreamRepositoryImpl @Inject constructor(
                 val resultChannel = Channel<AddonStreams>(Channel.UNLIMITED)
                 
                 // Lumio : titre absent de Jellyfin (séries supprimées du serveur…) → streaming par le serveur Lumio
-                // Streaming par le serveur Lumio retiré (3 déc. 2026) : seulement Jellyfin et les sources habituelles
-                val lumioStreaming = false && com.nuvio.tv.lumio.LumioMode.ENABLED && !continuePluginOnly
+                // Streaming par le serveur Lumio : compte admin seulement (4 déc. 2026), films et séries, même si le titre est sur Jellyfin
+                val lumioStreaming = com.nuvio.tv.lumio.LumioMode.ENABLED && !continuePluginOnly &&
+                    com.nuvio.tv.lumio.LumioStreamAccess.allowed(context)
                 // Track number of pending jobs
-                val totalJobs = streamAddons.size + 1 + serverSources.size + (if (lumioStreaming) 1 else 0)
+                val totalJobs = streamAddons.size + 1 + serverSources.size + (if (lumioStreaming) 2 else 0)
                 val serverFound = java.util.concurrent.atomic.AtomicBoolean(false)
                 val serverJobs = mutableListOf<kotlinx.coroutines.Job>()
                 val completedJobs = java.util.concurrent.atomic.AtomicInteger(0)
@@ -355,25 +356,24 @@ class StreamRepositoryImpl @Inject constructor(
                     }
                 }
 
-                if (lumioStreaming) launch {
+                // Deux sources « Lumio · streaming » : 1080p et 4K (cherchées en même temps, caches TorBox / AllDebrid et WAStream)
+                if (lumioStreaming) for (quality in listOf(1080, 2160)) launch {
                     try {
-                        // D'abord Jellyfin ; s'il n'a rien, le serveur Lumio cherche un flux (TorBox, AllDebrid, WAStream)
-                        serverJobs.forEach { it.join() }
-                        if (serverFound.get()) return@launch
                         val tmdb = tmdbService.ensureTmdbId(videoId, type)?.toIntOrNull() ?: return@launch
                         val isTv = type == "series" || type == "tv"
-                        if (!isTv) return@launch // films : demande / téléchargement comme avant
                         val (s, e) = if (isTv) resolvePluginSeasonEpisode(videoId = videoId, season = season, episode = episode) else (null to null)
                         if (isTv && (s == null || e == null)) return@launch
                         val client = com.nuvio.tv.lumio.LumioClient.get(context)
                         val w = client.watchNow(
                             type = if (isTv) "tv" else "movie", tmdbId = tmdb, season = s, episode = e,
-                            title = "", year = null, poster = null, backdrop = null, streamOnly = isTv
+                            title = "", year = null, poster = null, backdrop = null, quality = quality, streamOnly = true
                         )
-                        com.nuvio.tv.lumio.LumioStreamSession.current = com.nuvio.tv.lumio.LumioStreamSession.Session(
+                        val sess = com.nuvio.tv.lumio.LumioStreamSession.Session(
                             url = w.url, type = if (isTv) "tv" else "movie", tmdbId = tmdb, season = s, episode = e, title = ""
                         )
-                        val label = listOfNotNull("Lumio · streaming", w.origin.ifBlank { null }).joinToString(" · ")
+                        com.nuvio.tv.lumio.LumioStreamSession.byUrl[w.url] = sess
+                        if (quality == 1080) com.nuvio.tv.lumio.LumioStreamSession.current = sess
+                        val label = listOfNotNull("Lumio · streaming ${if (quality == 2160) "4K" else "1080p"}", w.origin.ifBlank { null }).joinToString(" · ")
                         resultChannel.send(
                             AddonStreams(
                                 addonName = "Lumio",
@@ -382,7 +382,7 @@ class StreamRepositoryImpl @Inject constructor(
                                     Stream(
                                         name = label,
                                         title = listOfNotNull(w.quality, w.language).joinToString(" · ").ifBlank { "Lecture en streaming" },
-                                        description = if (isTv) "Rien ne se télécharge" else null,
+                                        description = "Rien ne se télécharge",
                                         url = w.url, ytId = null, infoHash = null, fileIdx = null, externalUrl = null,
                                         behaviorHints = null, addonName = "Lumio", addonLogo = null, quality = w.quality
                                     )
@@ -393,7 +393,7 @@ class StreamRepositoryImpl @Inject constructor(
                         if (e is CancellationException) throw e
                         Log.e(TAG, "Lumio streaming failed: ${e.message}")
                         attemptedFailures += StreamAttemptFailure(
-                            addonName = "Lumio · streaming",
+                            addonName = "Lumio · streaming ${if (quality == 2160) "4K" else "1080p"}",
                             kind = StreamFailureKind.REQUEST_FAILED,
                             detail = e.message ?: "Pas de streaming pour l'instant"
                         )
