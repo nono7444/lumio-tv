@@ -75,6 +75,12 @@ fun NuvioNavHost(
             ?: checkNotNull(LocalViewModelStoreOwner.current)
         CompositionLocalProvider(LocalViewModelStoreOwner provides navViewModelStoreOwner) {
             PlaybackNavHost(navController, startDestination, hideBuiltInHeaders)
+            // Lumio (admin) : fenêtre de streaming 1080p / 4K → sources
+            com.nuvio.tv.ui.screens.lumio.LumioStreamPickerHost(onPlay = { url, title ->
+                navController.navigate(
+                    Screen.Player.createRoute(streamUrl = url, title = title, streamName = "Lumio · streaming")
+                )
+            })
         }
     }
 }

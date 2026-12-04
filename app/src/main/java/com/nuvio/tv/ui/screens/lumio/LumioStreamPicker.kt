@@ -1,0 +1,211 @@
+package com.nuvio.tv.ui.screens.lumio
+
+// Lumio TV (compte admin) : « Streaming » → fenêtre 1080p / 4K → liste des sources (TorBox, AllDebrid, sites WAStream)
+// → un clic lance la lecture. Pareil pour un épisode de série. La fenêtre est affichée au-dessus de tout (NavHost).
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.nuvio.tv.lumio.LumioClient
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Demande d'ouverture de la fenêtre (posée par la fiche, lue par le NavHost). */
+object LumioStreamPicker {
+    data class Req(
+        val type: String, // "movie" ou "tv"
+        val tmdbId: Int?,
+        val imdbId: String?,
+        val title: String,
+        val season: Int? = null,
+        val episode: Int? = null
+    )
+    var request by mutableStateOf<Req?>(null)
+}
+
+data class LumioStreamSource(
+    val id: String,
+    val service: String,
+    val name: String,
+    val quality: String?,
+    val language: String?,
+    val sizeBytes: Long,
+    val origin: String?
+)
+
+@Composable
+fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
+    val req = LumioStreamPicker.request ?: return
+    val context = LocalContext.current
+    val client = remember { LumioClient.get(context) }
+    val scope = rememberCoroutineScope()
+    var quality by remember(req) { mutableStateOf<Int?>(null) }
+    var sources by remember(req) { mutableStateOf<List<LumioStreamSource>?>(null) }
+    var error by remember(req) { mutableStateOf<String?>(null) }
+    var opening by remember(req) { mutableStateOf<String?>(null) }
+    val close = { LumioStreamPicker.request = null }
+    val label = if (req.type == "tv" && req.season != null) "${req.title} · S${req.season}E${req.episode}" else req.title
+
+    LaunchedEffect(quality) {
+        val q = quality ?: return@LaunchedEffect
+        sources = null
+        error = null
+        runCatching { client.watchList(req, q) }
+            .onSuccess { (list, why) -> sources = list; if (list.isEmpty()) error = why ?: "Aucune source en ${if (q == 2160) "4K" else "1080p"} pour l'instant" }
+            .onFailure { error = it.message ?: "Recherche impossible" }
+    }
+
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier
+                    .width(760.dp)
+                    .heightIn(max = 560.dp)
+                    .background(Color(0xFF16171D), RoundedCornerShape(28.dp))
+                    .padding(32.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Text(label, style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (quality == null) {
+                    // Étape 1 : la qualité
+                    Text("Choisis la qualité", color = Color(0xB3FFFFFF), style = MaterialTheme.typography.titleMedium)
+                    val first = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        QualityTile("1080p", "rapide", Modifier.weight(1f).focusRequester(first)) { quality = 1080 }
+                        QualityTile("4K", "plus lourd", Modifier.weight(1f)) { quality = 2160 }
+                    }
+                } else {
+                    // Étape 2 : les sources
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Sources ${if (quality == 2160) "4K" else "1080p"}", color = Color(0xB3FFFFFF), style = MaterialTheme.typography.titleMedium)
+                        if (sources == null && error == null) LumioGoogleSpinner(size = 22.dp, stroke = 3.dp)
+                    }
+                    when {
+                        opening != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            LumioGoogleSpinner(size = 28.dp, stroke = 3.dp)
+                            Text("Ouverture : $opening…", color = Color.White)
+                        }
+                        error != null -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text(error ?: "", color = Color.White)
+                            PickerButton("Autre qualité") { quality = null; error = null }
+                        }
+                        sources == null -> Text("Recherche dans les caches et sur les sites…", color = Color(0x99FFFFFF))
+                        else -> {
+                            val first = remember { FocusRequester() }
+                            LaunchedEffect(sources) { delay(150); runCatching { first.requestFocus() } }
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(sources!!, key = { it.id }) { s ->
+                                    SourceRow(s, if (s == sources!!.first()) Modifier.focusRequester(first) else Modifier) {
+                                        opening = s.service
+                                        scope.launch {
+                                            runCatching { client.watchPick(s.id) }
+                                                .onSuccess { url -> close(); onPlay(url, label) }
+                                                .onFailure { opening = null; error = it.message ?: "Source indisponible" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QualityTile(label: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(120.dp),
+        shape = ButtonDefaults.shape(RoundedCornerShape(22.dp)),
+        colors = ButtonDefaults.colors(
+            containerColor = Color(0x1FFFFFFF),
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black
+        )
+    ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
+            Text(sub, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun PickerButton(label: String, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.colors(containerColor = Color(0x22FFFFFF), contentColor = Color.White, focusedContainerColor = Color.White, focusedContentColor = Color.Black)
+    ) { Text(label) }
+}
+
+@Composable
+private fun SourceRow(s: LumioStreamSource, modifier: Modifier, onClick: () -> Unit) {
+    val color = when (s.service) {
+        "TorBox" -> Color(0xFF30D158)
+        "AllDebrid" -> Color(0xFFFFD60A)
+        else -> Color(0xFF64D2FF)
+    }
+    Button(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = ButtonDefaults.shape(RoundedCornerShape(16.dp)),
+        colors = ButtonDefaults.colors(
+            containerColor = Color(0x14FFFFFF),
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black
+        )
+    ) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(12.dp).background(color, CircleShape))
+            Column(Modifier.weight(1f)) {
+                Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                Text(
+                    listOfNotNull(s.service, s.origin, s.quality, s.language, if (s.sizeBytes > 0) "%.1f Go".format(s.sizeBytes / 1e9) else null).joinToString(" · "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+    }
+}

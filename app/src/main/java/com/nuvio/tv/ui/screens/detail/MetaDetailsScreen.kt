@@ -705,7 +705,24 @@ fun MetaDetailsScreen(
                 val yearString = remember(meta.releaseInfo) {
                     formatDetailYearRange(meta.releaseInfo)
                 }
+                // Lumio (compte admin) : un épisode ouvre la fenêtre 1080p / 4K → sources
+                var lumioCanStream by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    if (com.nuvio.tv.lumio.LumioMode.ENABLED) lumioCanStream = com.nuvio.tv.lumio.LumioStreamAccess.allowed(context)
+                }
                 val playEpisode: (Video) -> Unit = playEpisode@{ video ->
+                    if (lumioCanStream && video.season != null && video.episode != null) {
+                        com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.request =
+                            com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.Req(
+                                type = "tv",
+                                tmdbId = meta.id.removePrefix("tmdb:").toIntOrNull(),
+                                imdbId = meta.id.takeIf { it.startsWith("tt") }?.substringBefore(":"),
+                                title = meta.name,
+                                season = video.season,
+                                episode = video.episode
+                            )
+                        return@playEpisode
+                    }
                     if (!playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@playEpisode

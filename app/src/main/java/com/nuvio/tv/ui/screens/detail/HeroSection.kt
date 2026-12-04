@@ -324,8 +324,8 @@ fun HeroContentSection(
                         )
 
                         // Lumio (compte admin) : « Streaming » toujours visible, même si le titre est sur le serveur ou absent.
-                        // Ouvre la liste des sources avec « Lumio · streaming 1080p » et « 4K » (caches TorBox / AllDebrid, WAStream)
-                        if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.media != null) {
+                        // Ouvre la fenêtre 1080p / 4K → sources (TorBox, AllDebrid, WAStream). Séries : depuis chaque épisode.
+                        if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.media != null && meta.apiType == "movie") {
                             val ctx = androidx.compose.ui.platform.LocalContext.current
                             var canStream by remember { mutableStateOf(false) }
                             LaunchedEffect(Unit) { canStream = com.nuvio.tv.lumio.LumioStreamAccess.allowed(ctx) }
@@ -333,7 +333,15 @@ fun HeroContentSection(
                                 PlayButton(
                                     text = "Streaming",
                                     enabled = true,
-                                    onClick = onPlayClick
+                                    onClick = {
+                                        com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.request =
+                                            com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.Req(
+                                                type = "movie",
+                                                tmdbId = lumio.media?.tmdbId,
+                                                imdbId = meta.id.takeIf { it.startsWith("tt") },
+                                                title = meta.name
+                                            )
+                                    }
                                 )
                             }
                         }

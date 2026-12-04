@@ -314,6 +314,41 @@ class LumioClient(private val context: Context) {
         }
     }
 
+    /** Streaming (admin) : sources d'une qualité (TorBox, AllDebrid, sites WAStream). Renvoie la liste et, si vide, pourquoi. */
+    suspend fun watchList(req: com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.Req, quality: Int): Pair<List<com.nuvio.tv.ui.screens.lumio.LumioStreamSource>, String?> {
+        val body = JSONObject()
+            .put("type", req.type)
+            .put("tmdbId", req.tmdbId ?: JSONObject.NULL)
+            .put("imdbId", req.imdbId ?: JSONObject.NULL)
+            .put("season", req.season ?: JSONObject.NULL)
+            .put("episode", req.episode ?: JSONObject.NULL)
+            .put("title", req.title)
+            .put("quality", quality)
+        val j = JSONObject(call("POST", "/api/watch/list", body, readTimeoutMs = 120000))
+        val arr = j.optJSONArray("sources")
+        val list = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+            val o = arr!!.optJSONObject(i) ?: return@mapNotNull null
+            com.nuvio.tv.ui.screens.lumio.LumioStreamSource(
+                id = o.optString("id"),
+                service = o.optString("service"),
+                name = o.optString("name").ifBlank { o.optString("service") },
+                quality = o.optString("quality").ifBlank { null }?.takeIf { it != "null" },
+                language = o.optString("language").ifBlank { null }?.takeIf { it != "null" },
+                sizeBytes = o.optLong("size", 0L),
+                origin = o.optString("origin").ifBlank { null }?.takeIf { it != "null" }
+            )
+        }
+        val tried = j.optJSONArray("tried")
+        val why = if (tried != null && tried.length() > 0) (0 until tried.length()).joinToString(" ; ") { tried.optString(it) } else null
+        return list to why
+    }
+
+    /** Streaming (admin) : ouvre la source choisie et renvoie le lien à lire. */
+    suspend fun watchPick(id: String): String {
+        val j = JSONObject(call("POST", "/api/watch/pick", JSONObject().put("id", id), readTimeoutMs = 120000))
+        return j.optString("url").ifBlank { throw LumioException("Pas de lien pour cette source") }
+    }
+
     suspend fun watchNowEnabled(): Boolean =
         runCatching { JSONObject(call("GET", "/api/watch/now")).optBoolean("streaming", false) }.getOrDefault(false)
 

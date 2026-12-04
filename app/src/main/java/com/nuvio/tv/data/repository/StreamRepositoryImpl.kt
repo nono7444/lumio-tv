@@ -258,8 +258,8 @@ class StreamRepositoryImpl @Inject constructor(
                 
                 // Lumio : titre absent de Jellyfin (séries supprimées du serveur…) → streaming par le serveur Lumio
                 // Streaming par le serveur Lumio : compte admin seulement (4 déc. 2026), films et séries, même si le titre est sur Jellyfin
-                val lumioStreaming = com.nuvio.tv.lumio.LumioMode.ENABLED && !continuePluginOnly &&
-                    com.nuvio.tv.lumio.LumioStreamAccess.allowed(context)
+                // 4 déc. 2026 : remplacé par la fenêtre « Streaming » (1080p / 4K → sources) ; plus de sources auto ici
+                val lumioStreaming = false
                 // Track number of pending jobs
                 val totalJobs = streamAddons.size + 1 + serverSources.size + (if (lumioStreaming) 2 else 0)
                 val serverFound = java.util.concurrent.atomic.AtomicBoolean(false)
