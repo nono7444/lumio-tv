@@ -65,7 +65,13 @@ data class LumioStreamSource(
     val quality: String?,
     val language: String?,
     val sizeBytes: Long,
-    val origin: String?
+    val origin: String?,
+    /** « 4K », « 1080p »… */
+    val res: String? = null,
+    /** MULTI, VFF, VF, VFQ, VOSTFR, VO */
+    val lang: String? = null,
+    /** D'où vient le lien : TorBox ou AllDebrid */
+    val via: String? = null
 )
 
 @Composable
@@ -179,11 +185,8 @@ private fun PickerButton(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun SourceRow(s: LumioStreamSource, modifier: Modifier, onClick: () -> Unit) {
-    val color = when (s.service) {
-        "TorBox" -> Color(0xFF30D158)
-        "AllDebrid" -> Color(0xFFFFD60A)
-        else -> Color(0xFF64D2FF)
-    }
+    // Une ligne = ce qui compte : la qualité, la langue, et d'où vient le lien
+    val via = s.via ?: s.service
     Button(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -195,17 +198,23 @@ private fun SourceRow(s: LumioStreamSource, modifier: Modifier, onClick: () -> U
             focusedContentColor = Color.Black
         )
     ) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(12.dp).background(color, CircleShape))
-            Column(Modifier.weight(1f)) {
-                Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                Text(
-                    listOfNotNull(s.service, s.origin, s.quality, s.language, if (s.sizeBytes > 0) "%.1f Go".format(s.sizeBytes / 1e9) else null).joinToString(" · "),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                s.res ?: s.quality ?: "?",
+                modifier = Modifier.width(110.dp),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Black
+            )
+            Text(
+                s.lang ?: "Langue ?",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(via, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

@@ -120,7 +120,9 @@ data class LumioWatchItem(
     val year: String?,
     val poster: String?,
     val backdrop: String?,
-    val status: Int
+    val status: Int,
+    /** « anime » (animation japonaise), « cartoon » (autre animation) ou null — donné par le serveur */
+    val kind: String? = null
 )
 data class LumioMe(val admin: Boolean, val autoApprove: Boolean, val quotaRemaining: Int?, val quotaLimit: Int, val quotaDays: Int)
 
@@ -264,7 +266,8 @@ class LumioClient(private val context: Context) {
                 year = o.optString("year").takeIf { it.isNotBlank() && it != "null" },
                 poster = o.optString("poster").takeIf { it.startsWith("http") },
                 backdrop = o.optString("backdrop").takeIf { it.startsWith("http") },
-                status = o.optInt("status", MediaStatus.UNKNOWN)
+                status = o.optInt("status", MediaStatus.UNKNOWN),
+                kind = o.optString("kind").takeIf { it == "anime" || it == "cartoon" }
             )
         }
     }
@@ -335,7 +338,10 @@ class LumioClient(private val context: Context) {
                 quality = o.optString("quality").ifBlank { null }?.takeIf { it != "null" },
                 language = o.optString("language").ifBlank { null }?.takeIf { it != "null" },
                 sizeBytes = o.optLong("size", 0L),
-                origin = o.optString("origin").ifBlank { null }?.takeIf { it != "null" }
+                origin = o.optString("origin").ifBlank { null }?.takeIf { it != "null" },
+                res = o.optString("res").ifBlank { null }?.takeIf { it != "null" },
+                lang = o.optString("lang").ifBlank { null }?.takeIf { it != "null" },
+                via = o.optString("via").ifBlank { null }?.takeIf { it != "null" }
             )
         }
         val tried = j.optJSONArray("tried")

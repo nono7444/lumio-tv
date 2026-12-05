@@ -49,7 +49,7 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.launch
 
 // Simple liste de rappel : on ouvre la fiche pour regarder ou demander le titre
-private val FILTERS = listOf("all" to "Tout", "movie" to "Films", "tv" to "Séries")
+private val FILTERS = listOf("all" to "Tout", "movie" to "Films", "tv" to "Séries", "anime" to "Animés", "cartoon" to "Dessins animés")
 
 @Composable
 fun LumioWatchlistScreen(
@@ -68,7 +68,8 @@ fun LumioWatchlistScreen(
 
     val list = (items ?: emptyList()).filter {
         when (filter) {
-            "movie", "tv" -> it.type == filter
+            "movie", "tv" -> it.type == filter && it.kind == null
+            "anime", "cartoon" -> it.kind == filter
             else -> true
         }
     }
