@@ -778,6 +778,8 @@ class PlayerRuntimeController(
         }
         observeBlurUnwatchedEpisodes()
         observeEpisodeOptionsOverlayStyle()
+        // Lumio : Live TV — rouvre la chaîne si l'image se fige
+        startLumioLiveWatchdog()
         observeEpisodeWatchProgress()
         observeTorrentSettings()
         observeStreamBadgeSettings()
