@@ -53,7 +53,11 @@ object LumioStreamPicker {
         val imdbId: String?,
         val title: String,
         val season: Int? = null,
-        val episode: Int? = null
+        val episode: Int? = null,
+        /** Année : aide le serveur à retrouver le titre sur TMDB quand la fiche n'a ni TMDB ni IMDb (animés) */
+        val year: Int? = null,
+        /** Épisode / film déjà sur le serveur (Jellyfin) : tuile « Lire » en premier, qualité d'origine */
+        val onServer: (() -> Unit)? = null
     )
     var request by mutableStateOf<Req?>(null)
 }
@@ -113,7 +117,14 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
                     val first = remember { FocusRequester() }
                     LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        QualityTile("1080p", "rapide", Modifier.weight(1f).focusRequester(first)) { quality = 1080 }
+                        val server = req.onServer
+                        if (server != null) {
+                            // Déjà sur le serveur : « Lire » en premier (Jellyfin, qualité d'origine)
+                            QualityTile("Lire", "sur le serveur", Modifier.weight(1f).focusRequester(first)) { close(); server() }
+                            QualityTile("1080p", "streaming", Modifier.weight(1f)) { quality = 1080 }
+                        } else {
+                            QualityTile("1080p", "rapide", Modifier.weight(1f).focusRequester(first)) { quality = 1080 }
+                        }
                         QualityTile("4K", "plus lourd", Modifier.weight(1f)) { quality = 2160 }
                     }
                 } else {

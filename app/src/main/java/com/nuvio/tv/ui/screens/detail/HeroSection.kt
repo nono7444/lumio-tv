@@ -338,8 +338,9 @@ fun HeroContentSection(
                                             com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.Req(
                                                 type = "movie",
                                                 tmdbId = lumio.media?.tmdbId,
-                                                imdbId = meta.id.takeIf { it.startsWith("tt") },
-                                                title = meta.name
+                                                imdbId = meta.imdbId?.takeIf { it.startsWith("tt") } ?: meta.id.takeIf { it.startsWith("tt") },
+                                                title = meta.name,
+                                                year = meta.releaseInfo?.let { Regex("\\d{4}").find(it)?.value?.toIntOrNull() }
                                             )
                                     }
                                 )

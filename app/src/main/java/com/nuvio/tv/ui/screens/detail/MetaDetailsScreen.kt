@@ -710,22 +710,11 @@ fun MetaDetailsScreen(
                 LaunchedEffect(Unit) {
                     if (com.nuvio.tv.lumio.LumioMode.ENABLED) lumioCanStream = com.nuvio.tv.lumio.LumioStreamAccess.allowed(context)
                 }
-                val playEpisode: (Video) -> Unit = playEpisode@{ video ->
-                    if (lumioCanStream && video.season != null && video.episode != null) {
-                        com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.request =
-                            com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.Req(
-                                type = "tv",
-                                tmdbId = meta.id.removePrefix("tmdb:").toIntOrNull(),
-                                imdbId = meta.id.takeIf { it.startsWith("tt") }?.substringBefore(":"),
-                                title = meta.name,
-                                season = video.season,
-                                episode = video.episode
-                            )
-                        return@playEpisode
-                    }
+                // Lecture normale d'un épisode (serveur Jellyfin ou addons)
+                val playEpisodeDirect: (Video) -> Unit = playEpisodeDirect@{ video ->
                     if (!playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
-                        return@playEpisode
+                        return@playEpisodeDirect
                     }
                     onPlayClick(
                         video.id,
@@ -743,6 +732,27 @@ fun MetaDetailsScreen(
                         video.runtime,
                         meta.resolveContentLanguage()
                     )
+                }
+                val playEpisode: (Video) -> Unit = playEpisode@{ video ->
+                    if (lumioCanStream && video.season != null && video.episode != null) {
+                        // Épisode déjà sur le serveur : la fenêtre propose « Lire » (Jellyfin) en premier
+                        val onServer = playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)
+                        com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.request =
+                            com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.Req(
+                                type = "tv",
+                                // Animés : la fiche vient souvent d'un addon (kitsu:…) → IMDb de Jellyfin, sinon le titre + l'année
+                                tmdbId = meta.id.takeIf { it.startsWith("tmdb:") }?.removePrefix("tmdb:")?.substringBefore(':')?.toIntOrNull(),
+                                imdbId = meta.imdbId?.takeIf { it.startsWith("tt") }
+                                    ?: meta.id.takeIf { it.startsWith("tt") }?.substringBefore(":"),
+                                title = meta.name,
+                                season = video.season,
+                                episode = video.episode,
+                                year = meta.releaseInfo?.let { Regex("\\d{4}").find(it)?.value?.toIntOrNull() },
+                                onServer = if (onServer) ({ playEpisodeDirect(video) }) else null
+                            )
+                        return@playEpisode
+                    }
+                    playEpisodeDirect(video)
                 }
                 val playEpisodeManually: (Video) -> Unit = playEpisodeManually@{ video ->
                     if (!playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)) {

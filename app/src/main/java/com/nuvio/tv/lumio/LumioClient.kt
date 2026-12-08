@@ -326,6 +326,7 @@ class LumioClient(private val context: Context) {
             .put("season", req.season ?: JSONObject.NULL)
             .put("episode", req.episode ?: JSONObject.NULL)
             .put("title", req.title)
+            .put("year", req.year ?: JSONObject.NULL)
             .put("quality", quality)
         val j = JSONObject(call("POST", "/api/watch/list", body, readTimeoutMs = 120000))
         val arr = j.optJSONArray("sources")
