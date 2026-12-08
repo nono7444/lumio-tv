@@ -213,6 +213,31 @@ class LumioClient(private val context: Context) {
         http(method, base(session) + path, session.token, body, readTimeoutMs)
     }
 
+    /** Réglages (admin) : lecture d'une route JSON du serveur Lumio. */
+    suspend fun getJson(path: String, readTimeoutMs: Int = 30000): JSONObject = JSONObject(call("GET", path, readTimeoutMs = readTimeoutMs))
+
+    /** Réglages (admin) : action sur le serveur Lumio (POST / PUT / DELETE), réponse JSON (vide si aucune). */
+    suspend fun sendJson(method: String, path: String, body: JSONObject? = null, readTimeoutMs: Int = 60000): JSONObject {
+        val text = call(method, path, body ?: JSONObject(), readTimeoutMs)
+        return runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+    }
+
+    /** Réglages → Lecture : ce qui est regardé en ce moment sur Jellyfin (toute la famille, compte admin). */
+    suspend fun jellyfinSessions(): org.json.JSONArray = withContext(Dispatchers.IO) {
+        val s = jellyfin() ?: throw LumioException("Jellyfin non connecté")
+        val conn = URL(s.connection.address.trimEnd('/') + "/Sessions?ActiveWithinSeconds=900").openConnection() as HttpURLConnection
+        conn.connectTimeout = 8000
+        conn.readTimeout = 15000
+        conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("X-Emby-Token", s.token)
+        try {
+            if (conn.responseCode !in 200..299) throw LumioException("Jellyfin : HTTP ${conn.responseCode}")
+            org.json.JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     /** État public des serveurs (Lumio, Jellyfin, Radarr, Sonarr) : en ligne, disponibilité sur 24 h. */
     suspend fun publicStatus(): JSONObject = JSONObject(call("GET", "/status/public"))
 

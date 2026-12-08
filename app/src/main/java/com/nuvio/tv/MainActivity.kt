@@ -1254,7 +1254,7 @@ open class MainActivity : ComponentActivity() {
                             add(
                                 DrawerItem(
                                     route = Screen.Settings.route,
-                                    label = strNavSettings,
+                                    label = if (com.nuvio.tv.lumio.LumioMode.ENABLED) "Réglages" else strNavSettings,
                                     iconRes = R.raw.sidebar_settings
                                 )
                             )

@@ -14,6 +14,7 @@ Base : NuvioMedia/NuvioTV, commit `17f410a` (15 octobre 2026), mise à jour le 7
 - TV en direct façon appli de chaîne : programme en cours de la chaîne sélectionnée en grand (image, horaire, progression, à suivre) et vignettes 16:9 avec l'image du programme, le logo et le temps restant (guide du serveur Lumio).
 - Animation d'ouverture « L » (Lumio) avant chaque lecture, directe ou en streaming ; la vidéo attend la fin de l'animation.
 - Onglet Twitch (compte admin) : lives des chaînes suivies, rediffusions enregistrées sur le serveur et rediffusions par chaîne (serveur Lumio). Menu latéral : le contenu se floute et s'assombrit progressivement à l'ouverture.
+- Réglages : l'écran de paramètres de Nuvio est remplacé par celui de Lumio — pour l'admin, les onglets de Lumio Auto (Performance, Demandes, Seed, qBittorrent, Disques, Serveur, Lecture, Lumio Auto) ; pour tous, Application (mise à jour, affiches, accueil, état des serveurs).
 - Accueil : en haut à droite, le nom du compte et l'écusson de rang sont remplacés par une icône « serveur » avec un point vert (en ligne) ou rouge (injoignable).
 - Mise à jour NuvioTV de novembre 2026 : les choix de Lumio sont gardés (qualité d'origine sans bouton Sources, nom et textes Lumio) ; la « Watch party » de Nuvio reste inactive, ses services en ligne n'étant pas configurés.
 - Nom, icônes, bannières et logos remplacés (Lumio TV). Les marques et logos Nuvio ne sont pas utilisés.

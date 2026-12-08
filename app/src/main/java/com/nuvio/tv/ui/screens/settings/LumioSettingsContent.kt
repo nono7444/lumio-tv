@@ -113,8 +113,8 @@ fun LumioSettingsContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SettingsDetailHeader(
-            title = "Lumio",
-            subtitle = "État des serveurs et mise à jour de l'appli"
+            title = "Application",
+            subtitle = "Mise à jour de Lumio TV, affiches, accueil et état des serveurs"
         )
         SettingsGroupCard(modifier = Modifier.fillMaxWidth().weight(1f), title = null) {
             Column(

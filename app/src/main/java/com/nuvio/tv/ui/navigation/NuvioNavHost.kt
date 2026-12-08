@@ -1385,6 +1385,14 @@ private fun PlaybackNavHost(
         }
 
         composable(Screen.Settings.route) {
+            // Lumio : écran Réglages de Lumio (onglets de Lumio Auto pour l'admin, Application pour tous) à la place de ceux de Nuvio
+            if (com.nuvio.tv.lumio.LumioMode.ENABLED) {
+                com.nuvio.tv.ui.screens.lumio.LumioSettingsScreen(
+                    onNavigateToCatalogOrder = { navController.navigate(Screen.CatalogOrder.route) },
+                    onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) }
+                )
+                return@composable
+            }
             SettingsScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
