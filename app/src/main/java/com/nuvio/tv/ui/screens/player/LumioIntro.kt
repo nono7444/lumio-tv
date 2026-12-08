@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -28,26 +29,33 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-const val LUMIO_INTRO_MS = 2400
+const val LUMIO_INTRO_MS = 2900
 
 private val Deep = Color(0xFF1546D8)
 private val Blue = Color(0xFF3D8BFF)
 private val Cyan = Color(0xFF5AC8FA)
 
-/** Bandes de lumière de la fin (couleurs et largeurs fixes : la même animation à chaque fois). */
-private data class Stripe(val x: Float, val w: Float, val color: Color, val delay: Float, val alpha: Float)
+/** Bandes de lumière de la plongée : tout le spectre (comme l'intro de Netflix), vitesses et largeurs variées, fixes d'une fois sur l'autre. */
+private data class Stripe(val x: Float, val w: Float, val color: Color, val delay: Float, val alpha: Float, val speed: Float, val bright: Boolean)
 
 private val STRIPES: List<Stripe> = run {
-    val r = Random(7)
-    val palette = listOf(Color(0xFF0A2C9E), Deep, Blue, Color(0xFF2F6BFF), Cyan, Color(0xFF8FE3FF), Color(0xFF6A5CFF))
-    val n = 28
+    val r = Random(2019)
+    val spectrum = listOf(
+        Color(0xFFE50914), Color(0xFFFF3D6E), Color(0xFFB620E0), Color(0xFF6A3BFF), Color(0xFF2F6BFF),
+        Color(0xFF3D8BFF), Color(0xFF00C2FF), Color(0xFF00E0B0), Color(0xFF7CFF5A), Color(0xFFFFD21F),
+        Color(0xFFFF8A1F), Color(0xFFFF4FD8)
+    )
+    val n = 64
     (0 until n).map { i ->
+        val bright = r.nextFloat() < 0.12f
         Stripe(
-            x = i / n.toFloat(),
-            w = (1f / n) * (0.55f + r.nextFloat() * 0.9f),
-            color = palette[r.nextInt(palette.size)],
-            delay = r.nextFloat() * 0.35f,
-            alpha = 0.55f + r.nextFloat() * 0.45f
+            x = i / n.toFloat() + (r.nextFloat() - 0.5f) / n,
+            w = (1f / n) * (0.35f + r.nextFloat() * 1.3f),
+            color = if (bright) Color.White else spectrum[r.nextInt(spectrum.size)],
+            delay = r.nextFloat() * 0.3f,
+            alpha = 0.5f + r.nextFloat() * 0.5f,
+            speed = (r.nextFloat() - 0.35f) * 2.4f,
+            bright = bright
         )
     }
 }
@@ -98,13 +106,13 @@ private fun DrawScope.drawIntro(t: Float) {
     val top = center.y - h / 2f
     val bottom = center.y + h / 2f
 
-    val stem = ease(phase(t, 120f, 620f))       // la barre verticale descend
-    val base = ease(phase(t, 520f, 1000f))      // le pied part vers la droite
-    val hold = phase(t, 1000f, 1450f)           // temps de pause (léger zoom)
-    val dive = phase(t, 1450f, 2300f)           // on plonge dans le L
+    val stem = ease(phase(t, 80f, 460f))       // la barre verticale descend
+    val base = ease(phase(t, 360f, 760f))      // le pied part vers la droite
+    val hold = phase(t, 760f, 1150f)           // temps de pause (léger zoom)
+    val dive = phase(t, 1100f, 2650f)           // on plonge dans le L
     val diveE = dive * dive * dive              // accélère comme une caméra qui fonce
 
-    val zoom = 1f + 0.06f * hold + 22f * diveE
+    val zoom = 1f + 0.06f * hold + 26f * diveE
     val pivot = Offset(x0 + w / 2f, center.y)   // on plonge dans la barre verticale
 
     // Lueur douce derrière le L pendant qu'il se dessine
@@ -118,7 +126,7 @@ private fun DrawScope.drawIntro(t: Float) {
         )
     }
     withTransform({ scale(zoom, zoom, pivot) }) {
-        val letterAlpha = 1f - phase(t, 1600f, 2000f)
+        val letterAlpha = 1f - phase(t, 1350f, 1700f)
         // Pied (dessous), puis barre verticale par-dessus, avec l'ombre du pli comme un ruban plié
         if (base > 0f) {
             drawRect(
@@ -156,23 +164,43 @@ private fun DrawScope.drawIntro(t: Float) {
                 alpha = letterAlpha
             )
         }
-        // Plongée : la barre éclate en fines bandes de lumière qui montent et descendent jusqu'aux bords
+        // Plongée : la barre du L est faite de dizaines de bandes de lumière de toutes les couleurs, qui s'étirent
+        // jusqu'aux bords, glissent chacune à sa vitesse, puis s'éteignent depuis les côtés vers le centre
         if (dive > 0f) {
+            val out = phase(t, 2150f, 2800f)
             for (s in STRIPES) {
                 val p = ((dive - s.delay) / (1f - s.delay)).coerceIn(0f, 1f)
                 if (p <= 0f) continue
-                val reach = h * (0.5f + 6f * p * p)
+                val reach = h * (0.5f + 9f * p * p)
+                val slide = s.speed * h * 1.6f * p
                 val sx = x0 + s.x * w
+                val edge = kotlin.math.abs(s.x - 0.5f) * 2f            // 0 au centre, 1 aux bords
+                val fadeOut = (1f - ((out * 1.6f) - (1f - edge)).coerceIn(0f, 1f))
+                val a = s.alpha * min(1f, p * 2.5f) * fadeOut
+                if (a <= 0.01f) continue
+                val top0 = center.y - reach + slide
                 drawRect(
                     brush = Brush.verticalGradient(
-                        listOf(Color.Transparent, s.color, s.color, Color.Transparent),
-                        startY = center.y - reach, endY = center.y + reach
+                        listOf(Color.Transparent, s.color, s.color, s.color.copy(alpha = 0.6f), Color.Transparent),
+                        startY = top0, endY = top0 + reach * 2f
                     ),
-                    topLeft = Offset(sx, center.y - reach),
-                    size = Size(max(s.w * w, 0.6f), reach * 2f),
-                    alpha = s.alpha * min(1f, p * 3f)
+                    topLeft = Offset(sx, top0),
+                    size = Size(max(s.w * w, 0.5f), reach * 2f),
+                    alpha = a,
+                    blendMode = if (s.bright) BlendMode.Plus else BlendMode.SrcOver
                 )
             }
+            // Halo lumineux au cœur de la plongée
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.Transparent, Color(0x40FFFFFF), Color.Transparent),
+                    startX = x0, endX = x0 + w
+                ),
+                topLeft = Offset(x0, center.y - h * 10f),
+                size = Size(w, h * 20f),
+                alpha = (dive * 2f).coerceAtMost(1f) * (1f - out),
+                blendMode = BlendMode.Plus
+            )
         }
     }
 }
