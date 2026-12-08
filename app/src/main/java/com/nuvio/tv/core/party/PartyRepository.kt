@@ -7,7 +7,6 @@ import com.nuvio.tv.core.sync.SyncClientIdentity
 import com.nuvio.tv.data.remote.supabase.AvatarRepository
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.ServerConfiguration
-import io.github.jan.supabase.realtime.Presence
 import io.github.jan.supabase.realtime.Realtime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -79,11 +78,14 @@ class PartyRepository @Inject constructor(
     private val _sharedStream = MutableStateFlow<PartyStream?>(null)
     val sharedStream: StateFlow<PartyStream?> = _sharedStream.asStateFlow()
 
-    private val _available = MutableStateFlow(serverConfiguration.capabilities.watchParty)
+    /** Lumio : la Watch Party passe par le serveur Lumio, sans compte Nuvio. */
+    private val lumioMode = api.lumio != null
+
+    private val _available = MutableStateFlow(lumioMode || serverConfiguration.capabilities.watchParty)
     val available: StateFlow<Boolean> = _available.asStateFlow()
 
     val canUse: StateFlow<Boolean> = combine(_available, authManager.authState) { available, auth ->
-        available && auth is AuthState.FullAccount
+        available && (lumioMode || auth is AuthState.FullAccount)
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
     val profile: StateFlow<PartyProfile> = combine(profileManager.profiles, profileManager.activeProfileId) { profiles, activeId ->
@@ -113,7 +115,7 @@ class PartyRepository @Inject constructor(
     private var rejoining = false
 
     init {
-        scope.launch {
+        if (!lumioMode) scope.launch {
             authManager.authState.collect { auth ->
                 if (auth !is AuthState.FullAccount && auth !is AuthState.Loading && _state.value.party != null) {
                     mutex.withLock { stopSession() }
@@ -126,7 +128,7 @@ class PartyRepository @Inject constructor(
 
     fun refreshAvailability() {
         scope.launch {
-            if (!serverConfiguration.capabilities.watchParty) return@launch
+            if (!lumioMode && !serverConfiguration.capabilities.watchParty) return@launch
             val enabled = runRemote { api.enabled() } ?: return@launch
             _available.value = enabled
             if (!enabled) finish(PartyEvent.Ended)
@@ -248,7 +250,7 @@ class PartyRepository @Inject constructor(
 
     private suspend fun start(request: suspend (PartyIdentity) -> PartySnapshot): PartyError? {
         if (!_available.value) return PartyError.Unavailable
-        if (authManager.authState.value !is AuthState.FullAccount) return PartyError.SignInRequired
+        if (!lumioMode && authManager.authState.value !is AuthState.FullAccount) return PartyError.SignInRequired
         return withContext(dispatcher) {
             mutex.withLock {
                 _state.update { it.copy(busy = true) }
@@ -280,7 +282,7 @@ class PartyRepository @Inject constructor(
     private fun startSession(party: ActiveParty, playback: PartyPlayback?) {
         val job = SupervisorJob(scope.coroutineContext[Job])
         val session = CoroutineScope(dispatcher + job)
-        val partyChannel = PartyChannel(realtime, party.id, party.memberId)
+        val partyChannel = PartyChannel(realtime, party.id, party.memberId, api)
         sessionJob = job
         sessionScope = session
         channel = partyChannel
@@ -389,14 +391,14 @@ class PartyRepository @Inject constructor(
         }
     }
 
-    private fun onPresence(joins: Map<String, Presence>, leaves: Map<String, Presence>) {
+    private fun onPresence(joins: Map<String, JsonObject>, leaves: Map<String, JsonObject>) {
         val party = _state.value.party ?: return
         val presence = party.presence.toMutableMap()
         val left = leaves.keys.filter { it != party.memberId && it !in joins }
         presence -= left.toSet()
         joins.forEach { (key, value) ->
             if (key == party.memberId || key in presence) return@forEach
-            val decoded = decode(value.state, PartyPresence.serializer()) ?: PartyPresence(memberId = key)
+            val decoded = decode(value, PartyPresence.serializer()) ?: PartyPresence(memberId = key)
             presence[key] = decoded.copy(memberId = key)
             if (decoded.status == PartyMemberStatus.Ready) ignoredWaiting.remove(key)
         }
@@ -665,6 +667,8 @@ class PartyRepository @Inject constructor(
     private suspend fun sendStream(stream: PartyStream?) {
         val party = _state.value.party ?: return
         _sharedStream.value = stream
+        // Lumio : jamais de lien de flux partagé (il contiendrait un jeton Jellyfin) ; chaque TV lit via son propre compte
+        if (lumioMode) return
         val payload = buildJsonObject {
             put("member_id", party.memberId)
             put("stream", stream?.let { PartyApi.json.encodeToJsonElement(PartyStream.serializer(), it) } ?: JsonNull)

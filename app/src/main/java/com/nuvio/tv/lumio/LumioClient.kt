@@ -213,6 +213,27 @@ class LumioClient(private val context: Context) {
         http(method, base(session) + path, session.token, body, readTimeoutMs)
     }
 
+    /** Watch Party Lumio : appel au serveur Lumio (même protocole que Nuvio), réponse brute. */
+    suspend fun partyRpc(function: String, params: String): String =
+        call("POST", "/api/party/rpc/$function", JSONObject(params), readTimeoutMs = 20000)
+
+    /** Watch Party Lumio : messages et présence depuis [after] (attente longue, ~20 s au plus). */
+    suspend fun partyPoll(partyId: String, memberId: String, after: Long): String =
+        call("GET", "/api/party/$partyId/poll?member=" + java.net.URLEncoder.encode(memberId, "UTF-8") + "&after=$after", readTimeoutMs = 35000)
+
+    /** Watch Party Lumio : envoie un message aux autres membres. */
+    suspend fun partySend(partyId: String, memberId: String, event: String, payload: String) {
+        call("POST", "/api/party/$partyId/send", JSONObject().put("member_id", memberId).put("event", event).put("payload", JSONObject(payload)), readTimeoutMs = 15000)
+    }
+
+    /** Watch Party Lumio : état de ce membre (prêt, en chargement…). */
+    suspend fun partyTrack(partyId: String, memberId: String, payload: String) {
+        call("POST", "/api/party/$partyId/track", JSONObject().put("member_id", memberId).put("payload", JSONObject(payload)), readTimeoutMs = 15000)
+    }
+
+    /** Identifiant local de la connexion Jellyfin (les titres partagés en Watch Party passent par « srv1:jf:… »). */
+    fun jellyfinConnectionId(): String? = repository.enabledConnections().firstOrNull { it.providerId == "jellyfin" }?.id
+
     /** Réglages (admin) : lecture d'une route JSON du serveur Lumio. */
     suspend fun getJson(path: String, readTimeoutMs: Int = 30000): JSONObject = JSONObject(call("GET", path, readTimeoutMs = readTimeoutMs))
 

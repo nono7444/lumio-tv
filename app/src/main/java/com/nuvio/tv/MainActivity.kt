@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.OndemandVideo
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1163,6 +1164,7 @@ open class MainActivity : ComponentActivity() {
                             add(Screen.Library.route)
                             add(Screen.LumioLive.route)
                             if (lumioAdmin) add(Screen.LumioTwitch.route)
+                            add(Screen.WatchParty.route)
                             add(Screen.LumioWatchlist.route)
                             add(Screen.LumioCalendar.route)
                             add(Screen.Settings.route)
@@ -1235,6 +1237,14 @@ open class MainActivity : ComponentActivity() {
                                     )
                                 )
                             }
+                            // Lumio : Watch Party (salle sur le serveur Lumio, sans compte Nuvio)
+                            add(
+                                DrawerItem(
+                                    route = Screen.WatchParty.route,
+                                    label = "Regarder ensemble",
+                                    icon = Icons.Default.Groups
+                                )
+                            )
                             // Lumio : liste « À voir » (la même que sur le téléphone)
                             add(
                                 DrawerItem(
@@ -2572,7 +2582,9 @@ private fun navigateToDrawerRoute(
         return
     }
     try {
-        navController.navigate(targetRoute) {
+        // La route Watch Party a un paramètre : on ouvre la page sans code
+        val destination = if (targetRoute == Screen.WatchParty.route) Screen.WatchParty.createRoute() else targetRoute
+        navController.navigate(destination) {
             popUpTo(navController.graph.startDestinationId) {
                 saveState = true
             }

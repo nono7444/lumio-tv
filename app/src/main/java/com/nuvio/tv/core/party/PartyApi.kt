@@ -25,7 +25,17 @@ internal data class PartyIdentity(
 @Singleton
 class PartyApi @Inject constructor(
     private val postgrest: Postgrest,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) {
+    /** Lumio : la Watch Party passe par le serveur Lumio (compte Jellyfin), pas par les comptes Nuvio. */
+    internal val lumio: com.nuvio.tv.lumio.LumioClient? =
+        if (com.nuvio.tv.lumio.LumioMode.ENABLED) com.nuvio.tv.lumio.LumioClient.get(context) else null
+
+    private suspend fun lumioRpc(function: String, params: JsonObject): String {
+        val client = lumio ?: error("Lumio indisponible")
+        return lumioIn(client.partyRpc(function, lumioOut(params.toString())))
+    }
+
     internal suspend fun create(identity: PartyIdentity, media: PartyMedia, playback: PartyPlayback?): PartySnapshot =
         callWithProfile("watch_party_create", identity.profileIndex, buildJsonObject {
             putIdentity(identity)
@@ -40,7 +50,8 @@ class PartyApi @Inject constructor(
         })
 
     internal suspend fun preview(code: String): PartyPreview {
-        val body = postgrest.rpc("watch_party_preview", buildJsonObject { put("p_code", code) }).data
+        val body = if (lumio != null) lumioRpc("watch_party_preview", buildJsonObject { put("p_code", code) })
+        else postgrest.rpc("watch_party_preview", buildJsonObject { put("p_code", code) }).data
         return json.decodeFromString(PartyPreview.serializer(), body)
     }
 
@@ -85,18 +96,20 @@ class PartyApi @Inject constructor(
         })
 
     internal suspend fun clock(): Long =
-        postgrest.rpc("watch_party_clock").data.trim().toLong()
+        if (lumio != null) lumioRpc("watch_party_clock", buildJsonObject {}).trim().toLong()
+        else postgrest.rpc("watch_party_clock").data.trim().toLong()
 
     internal suspend fun enabled(): Boolean =
-        postgrest.rpc("watch_party_enabled").data.trim().toBooleanStrict()
+        if (lumio != null) lumioRpc("watch_party_enabled", buildJsonObject {}).trim().toBooleanStrict()
+        else postgrest.rpc("watch_party_enabled").data.trim().toBooleanStrict()
 
     private suspend fun call(function: String, params: JsonObject): PartySnapshot {
-        val body = postgrest.rpc(function, params).data
+        val body = if (lumio != null) lumioRpc(function, params) else postgrest.rpc(function, params).data
         return json.decodeFromString(PartySnapshot.serializer(), body)
     }
 
     private suspend fun callWithProfile(function: String, profileIndex: Int?, params: JsonObject): PartySnapshot {
-        if (profileIndex == null) return call(function, params)
+        if (profileIndex == null || lumio != null) return call(function, params)
         return try {
             call(function, JsonObject(params + ("p_profile_index" to JsonPrimitive(profileIndex))))
         } catch (error: PostgrestRestException) {
@@ -112,7 +125,17 @@ class PartyApi @Inject constructor(
         put("p_avatar_color", identity.avatarColor)
     }
 
+    /** Titres Jellyfin : « srv1:<connexion de cet appareil>:<titre> » → « srv1:jf:<titre> », lisible par toutes les TV. */
+    internal fun lumioOut(text: String): String = text.replace(SRV_ID, "srv1:jf:")
+
+    /** Et l'inverse à la réception : « srv1:jf:<titre> » → la connexion Jellyfin de cet appareil. */
+    internal fun lumioIn(text: String): String {
+        val local = lumio?.jellyfinConnectionId() ?: return text
+        return text.replace("srv1:jf:", "srv1:$local:")
+    }
+
     companion object {
+        private val SRV_ID = Regex("""srv1:[^:"\\]+:""")
         private const val MISSING_FUNCTION = "PGRST202"
 
         val json = Json {
