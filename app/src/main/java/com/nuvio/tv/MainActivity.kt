@@ -49,6 +49,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inbox
@@ -1681,7 +1684,7 @@ private fun LegacySidebarScaffold(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(drawerWidth)
-                        .background(NuvioTheme.colors.Background)
+                        .background(if (com.nuvio.tv.lumio.LumioMode.ENABLED) Color(0xF20E0F12) else NuvioTheme.colors.Background)
                         .padding(NuvioTheme.spacing.card.outer)
                         .selectableGroup()
                         .onPreviewKeyEvent { keyEvent ->
@@ -1768,23 +1771,43 @@ private fun LegacySidebarScaffold(
                         }
                     }
 
+                    val lumioList = com.nuvio.tv.lumio.LumioMode.ENABLED
                     Column(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .offset(y = 28.dp)
-                            .fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = (if (lumioList) {
+                            // Lumio : liste en haut, sous le logo (plus de chevauchement), défilable si le sous-menu dépasse
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .padding(top = 96.dp)
+                                .verticalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .offset(y = 28.dp)
+                        }).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(if (lumioList) 6.dp else 10.dp),
                         horizontalAlignment = Alignment.Start
                     ) {
-                        drawerItems.forEach { item ->
+                        drawerItems.forEachIndexed { index, item ->
                             key(item.route) {
+                                // Lumio : entrées du sous-menu qui glissent en place à l'ouverture
+                                val appear = remember { androidx.compose.animation.core.Animatable(if (item.child) 0f else 1f) }
+                                LaunchedEffect(Unit) {
+                                    if (item.child) appear.animateTo(1f, tween(durationMillis = 200, delayMillis = 30 * index.coerceAtMost(8)))
+                                }
                                 LegacySidebarButton(
                                     label = item.label,
                                     iconRes = item.iconRes,
                                     icon = item.icon,
                                     selected = selectedDrawerRoute == item.route,
                                     expanded = isExpanded,
-                                    onClick = {
+                                    child = item.child,
+                                    moreOpen = if (item.expandable) com.nuvio.tv.lumio.LumioDrawerMenu.open else null,
+                                    onClick = click@{
+                                        // Lumio : « Plus » ouvre / ferme le sous-menu, sans quitter le menu
+                                        if (item.route == com.nuvio.tv.lumio.LumioDrawerMenu.MORE_ROUTE) {
+                                            com.nuvio.tv.lumio.LumioDrawerMenu.open = !com.nuvio.tv.lumio.LumioDrawerMenu.open
+                                            return@click
+                                        }
                                         keyboardController?.hide()
                                         onNavigate(item.route)
                                         navigateToDrawerRoute(
@@ -1798,8 +1821,12 @@ private fun LegacySidebarScaffold(
                                     modifier = Modifier.focusRequester(
                                         drawerItemFocusRequesters.getValue(item.route)
                                     )
-                                        .width(itemWidth)
-                                        .offset(x = NuvioTheme.spacing.md)
+                                        .width(if (item.child && isExpanded) itemWidth - 22.dp else itemWidth)
+                                        .offset(x = NuvioTheme.spacing.md + if (item.child && isExpanded) 22.dp else 0.dp)
+                                        .graphicsLayer {
+                                            alpha = appear.value
+                                            translationY = (1f - appear.value) * -12f
+                                        }
                                 )
                         }
                     }
@@ -1817,10 +1844,48 @@ private fun LegacySidebarScaffold(
             animationSpec = tween(NuvioMotion.tokens.durations.medium),
             label = "contentStartPadding"
         )
+        // Lumio : le contenu se floute progressivement quand le menu s'ouvre
+        val lumioDrawerOpen = com.nuvio.tv.lumio.LumioMode.ENABLED && showSidebar && drawerState.currentValue == DrawerValue.Open
+        val lumioBlurProgress by animateFloatAsState(
+            targetValue = if (lumioDrawerOpen) 1f else 0f,
+            animationSpec = tween(durationMillis = if (lumioDrawerOpen) 320 else 200),
+            label = "lumioLegacyBlur"
+        )
+        val lumioSoftBlurNeeded = com.nuvio.tv.lumio.LumioMode.ENABLED &&
+            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
+        val lumioSnapLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+        var lumioBlurBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        LaunchedEffect(lumioDrawerOpen, lumioSoftBlurNeeded) {
+            if (!lumioSoftBlurNeeded) return@LaunchedEffect
+            if (lumioDrawerOpen) {
+                val snap = runCatching { lumioSnapLayer.toImageBitmap() }.getOrNull() ?: return@LaunchedEffect
+                lumioBlurBitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    com.nuvio.tv.lumio.LumioSoftBlur.blur(snap.asAndroidBitmap())?.asImageBitmap()
+                }
+            } else {
+                delay(400)
+                lumioBlurBitmap = null
+            }
+        }
+        Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = contentStartPadding)
+                .then(
+                    if (lumioSoftBlurNeeded) Modifier.drawWithContent {
+                        lumioSnapLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(lumioSnapLayer)
+                    } else Modifier
+                )
+                .graphicsLayer {
+                    val p = lumioBlurProgress
+                    renderEffect = if (p > 0.02f && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        android.graphics.RenderEffect
+                            .createBlurEffect(28f * p, 28f * p, android.graphics.Shader.TileMode.CLAMP)
+                            .asComposeRenderEffect()
+                    } else null
+                }
                 .onPreviewKeyEvent { keyEvent ->
                     // Long-press Back on a root route directly opens the sidebar,
                     // bypassing the "scroll row to start" BackHandler in home content.
@@ -1877,6 +1942,21 @@ private fun LegacySidebarScaffold(
                 )
             }
         }
+        // Lumio (Android 11 et moins) : image floutée du contenu, qui apparaît au rythme de l'ouverture
+        val lumioBlurred = lumioBlurBitmap
+        if (lumioSoftBlurNeeded && lumioBlurred != null && lumioBlurProgress > 0.01f) {
+            Image(
+                bitmap = lumioBlurred,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = contentStartPadding)
+                    .graphicsLayer { alpha = lumioBlurProgress }
+            )
+        }
+        }
     }
 }
 
@@ -1888,6 +1968,8 @@ private fun LegacySidebarButton(
     selected: Boolean,
     expanded: Boolean,
     modifier: Modifier = Modifier,
+    child: Boolean = false,
+    moreOpen: Boolean? = null,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -1932,7 +2014,7 @@ private fun LegacySidebarButton(
     Card(
         onClick = onClick,
         modifier = modifier
-            .height(NuvioComponents.tokens.sidebar.itemHeight)
+            .height(if (child) NuvioComponents.tokens.sidebar.itemHeight - 6.dp else NuvioComponents.tokens.sidebar.itemHeight)
             .graphicsLayer {
                 scaleX = itemScale
                 scaleY = itemScale
@@ -1980,8 +2062,26 @@ private fun LegacySidebarButton(
                 textAlign = TextAlign.Start,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 54.dp, end = 14.dp)
+                    .padding(start = 54.dp, end = if (moreOpen != null) 40.dp else 14.dp)
             )
+            // Lumio : flèche du sous-menu « Plus » (tourne à l'ouverture)
+            if (moreOpen != null) {
+                val turn by animateFloatAsState(
+                    targetValue = if (moreOpen) 180f else 0f,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "legacyMoreChevron"
+                )
+                androidx.tv.material3.Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 12.dp)
+                        .size(22.dp)
+                        .graphicsLayer { rotationZ = turn }
+                )
+            }
         }
     }
 }
