@@ -212,7 +212,8 @@ fun PlayerScreen(
     onPlaybackEnded: ((nextVideoId: String?, nextSeason: Int?, nextEpisode: Int?, exitReason: PlayerExitReason?) -> Unit)? = null,
     onPlayRecommendation: (PostPlayRecommendation, manualSelection: Boolean) -> Unit = { _, _ -> },
     onOpenRecommendationDetails: (PostPlayRecommendation) -> Unit = {},
-    onOpenPartyMedia: (PartyMedia) -> Unit = {}
+    onOpenPartyMedia: (PartyMedia) -> Unit = {},
+    onJoinPartyWithCode: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val playerBadges = rememberPlayerBadges(viewModel, uiState)
@@ -2003,6 +2004,12 @@ fun PlayerScreen(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 PartyPanel(
+                    onJoinWithCode = onJoinPartyWithCode?.let { open ->
+                        {
+                            viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
+                            open()
+                        }
+                    },
                     state = partyState,
                     profile = partyProfile,
                     playerMedia = viewModel.partyMedia,

@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -96,7 +99,10 @@ internal fun ModernSidebarBlurPanel(
 ) {
     val delayedBlurProgress =
         ((sidebarExpandProgress - 0.34f) / 0.66f).coerceIn(0f, 1f)
-    val showPanelBlur = blurEnabled &&
+    // Lumio : sous Android 11 et moins, le flou du panneau n'existe pas (rendu gris) → panneau sombre uni
+    val lumioNoBlur = com.nuvio.tv.lumio.LumioMode.ENABLED &&
+        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
+    val showPanelBlur = !lumioNoBlur && blurEnabled &&
         isSidebarExpanded &&
         !sidebarCollapsePending &&
         delayedBlurProgress > 0f
@@ -114,9 +120,10 @@ internal fun ModernSidebarBlurPanel(
     val bgCard = colors.BackgroundCard
     val borderBase = colors.Border
     val isAmoledBlack = bgElevated == Color.Black
-    val panelBackgroundBrush = remember(blurEnabled, isAmoledBlack, bgElevated, bgCard) {
-        val baseColor = if (isAmoledBlack) Color.Black else Color(0xFF161618)
+    val panelBackgroundBrush = remember(blurEnabled, isAmoledBlack, bgElevated, bgCard, lumioNoBlur) {
+        val baseColor = if (isAmoledBlack) Color.Black else if (com.nuvio.tv.lumio.LumioMode.ENABLED) Color(0xFF0E0F12) else Color(0xFF161618)
         val alpha = when {
+            lumioNoBlur -> 0.96f
             blurEnabled -> 0.65f
             isAmoledBlack -> 1f
             else -> 0.97f
@@ -192,19 +199,27 @@ internal fun ModernSidebarBlurPanel(
 
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
+        val lumio = com.nuvio.tv.lumio.LumioMode.ENABLED
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.Center,
+                .weight(1f)
+                // Lumio : liste en haut et défilable (le sous-menu peut dépasser) : plus de chevauchement avec le logo
+                .then(if (lumio) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+            verticalArrangement = if (lumio) Arrangement.Top else Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
-                modifier = Modifier.offset(y = (-12).dp),
-                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm - NuvioTheme.spacing.xxs)
+                modifier = if (lumio) Modifier.padding(top = NuvioTheme.spacing.sm) else Modifier.offset(y = (-12).dp),
+                verticalArrangement = Arrangement.spacedBy(if (lumio) 6.dp else NuvioTheme.spacing.sm - NuvioTheme.spacing.xxs)
             ) {
                 drawerItems.forEachIndexed { index, item ->
                     key(item.route) {
+                        // Lumio : entrées du sous-menu qui glissent en place à l'ouverture
+                        val appear = remember { androidx.compose.animation.core.Animatable(if (item.child) 0f else 1f) }
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            if (item.child) appear.animateTo(1f, tween(durationMillis = 200, delayMillis = 30 * index.coerceAtMost(8)))
+                        }
                         SidebarNavigationItem(
                             label = item.label,
                             iconRes = item.iconRes,
@@ -213,6 +228,9 @@ internal fun ModernSidebarBlurPanel(
                             focusEnabled = keepSidebarFocusDuringCollapse,
                             labelAlpha = sidebarLabelAlpha,
                             iconScale = sidebarIconScale,
+                            compact = lumio,
+                            child = item.child,
+                            expanded = if (item.expandable) com.nuvio.tv.lumio.LumioDrawerMenu.open else null,
                             onFocusChanged = {
                                 if (it) {
                                     onDrawerItemFocused(index)
@@ -220,7 +238,12 @@ internal fun ModernSidebarBlurPanel(
                             },
                             onClick = { onDrawerItemClick(item.route) },
                             modifier = Modifier
-                                .fillMaxWidth(0.92f)
+                                .fillMaxWidth(if (item.child) 0.86f else 0.92f)
+                                .then(if (item.child) Modifier.padding(start = 20.dp) else Modifier)
+                                .graphicsLayer {
+                                    alpha = appear.value
+                                    translationY = (1f - appear.value) * -12f
+                                }
                                 .focusRequester(drawerItemFocusRequesters.getValue(item.route))
                         )
                     }
@@ -241,6 +264,9 @@ private fun SidebarNavigationItem(
     iconScale: Float,
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    child: Boolean = false,
+    expanded: Boolean? = null,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -332,15 +358,19 @@ private fun SidebarNavigationItem(
                     this.selected = selected
                 }
                 .fillMaxWidth()
-                .padding(horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, vertical = NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs),
+                .padding(
+                    horizontal = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs,
+                    vertical = if (compact) (if (child) 7.dp else 9.dp) else NuvioTheme.spacing.sm + NuvioTheme.spacing.xxs
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
         Box(
             modifier = Modifier
                 .size(SidebarLeadingVisualSize)
                 .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
+                    val sub = if (child) 0.86f else 1f
+                    scaleX = iconScale * sub
+                    scaleY = iconScale * sub
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -382,11 +412,30 @@ private fun SidebarNavigationItem(
                 .graphicsLayer { alpha = labelAlpha },
             // Lumio : libellés plus grands et plus nets (lecture à 3 m)
             style = if (com.nuvio.tv.lumio.LumioMode.ENABLED) {
-                androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                androidx.compose.ui.text.TextStyle(
+                    fontSize = if (child) 17.sp else 18.sp,
+                    fontWeight = if (child) FontWeight.Medium else FontWeight.SemiBold
+                )
             } else {
                 androidx.tv.material3.LocalTextStyle.current
             }
         )
+        // Lumio : flèche du sous-menu « Plus » (tourne à l'ouverture)
+        if (expanded != null) {
+            val turn by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                animationSpec = tween(durationMillis = 200),
+                label = "sidebarMoreChevron"
+            )
+            Icon(
+                imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer { rotationZ = turn }
+            )
+        }
         }
     }
 }

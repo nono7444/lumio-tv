@@ -57,7 +57,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.OndemandVideo
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -90,6 +90,10 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -249,7 +253,11 @@ data class DrawerItem(
     val route: String,
     val label: String,
     val iconRes: Int? = null,
-    val icon: ImageVector? = null
+    val icon: ImageVector? = null,
+    /** Lumio : entrée qui ouvre / ferme un sous-menu (« Plus »). */
+    val expandable: Boolean = false,
+    /** Lumio : entrée du sous-menu (décalée). */
+    val child: Boolean = false
 )
 
 private data class MainUiPrefs(
@@ -1164,7 +1172,6 @@ open class MainActivity : ComponentActivity() {
                             add(Screen.Library.route)
                             add(Screen.LumioLive.route)
                             if (lumioAdmin) add(Screen.LumioTwitch.route)
-                            add(Screen.WatchParty.route)
                             add(Screen.LumioWatchlist.route)
                             add(Screen.LumioCalendar.route)
                             add(Screen.Settings.route)
@@ -1179,6 +1186,26 @@ open class MainActivity : ComponentActivity() {
                     val strNavSearch = stringResource(R.string.nav_search)
                     val strNavLibrary = stringResource(R.string.nav_library)
                     val strNavSettings = stringResource(R.string.nav_settings)
+                    // Lumio : sous-menu « Plus » (Live TV, Twitch, Calendrier, Découvrir, Réglages)
+                    val lumioMoreOpen = com.nuvio.tv.lumio.LumioDrawerMenu.open
+                    val lumioMoreItems = remember(strNavDiscover, strNavSettings, discoverLocation, lumioAdmin) {
+                        buildList {
+                            add(DrawerItem(route = Screen.LumioLive.route, label = "Live TV", icon = Icons.Default.LiveTv, child = true))
+                            if (lumioAdmin) add(DrawerItem(route = Screen.LumioTwitch.route, label = "Twitch", icon = Icons.Default.OndemandVideo, child = true))
+                            add(DrawerItem(route = Screen.LumioCalendar.route, label = "Calendrier", icon = Icons.Default.DateRange, child = true))
+                            if (discoverLocation == DiscoverLocation.IN_SIDEBAR) {
+                                add(DrawerItem(route = Screen.Discover.route, label = strNavDiscover, icon = Icons.Default.Explore, child = true))
+                            }
+                            add(
+                                DrawerItem(
+                                    route = Screen.Settings.route,
+                                    label = if (com.nuvio.tv.lumio.LumioMode.ENABLED) "Réglages" else strNavSettings,
+                                    iconRes = R.raw.sidebar_settings,
+                                    child = true
+                                )
+                            )
+                        }
+                    }
                     val drawerItems = remember(
                         strNavHome,
                         strNavDiscover,
@@ -1186,7 +1213,9 @@ open class MainActivity : ComponentActivity() {
                         strNavLibrary,
                         strNavSettings,
                         discoverLocation,
-                        lumioAdmin
+                        lumioAdmin,
+                        lumioMoreOpen,
+                        lumioMoreItems
                     ) {
                         buildList {
                             add(
@@ -1196,15 +1225,6 @@ open class MainActivity : ComponentActivity() {
                                     icon = Icons.Default.Home
                                 )
                             )
-                            if (discoverLocation == DiscoverLocation.IN_SIDEBAR) {
-                                add(
-                                    DrawerItem(
-                                        route = Screen.Discover.route,
-                                        label = strNavDiscover,
-                                        icon = Icons.Default.Explore
-                                    )
-                                )
-                            }
                             add(
                                 DrawerItem(
                                     route = Screen.Search.route,
@@ -1219,33 +1239,7 @@ open class MainActivity : ComponentActivity() {
                                     iconRes = R.raw.sidebar_library
                                 )
                             )
-                            // Lumio : Live TV (sources IPTV ajoutées sur le téléphone)
-                            add(
-                                DrawerItem(
-                                    route = Screen.LumioLive.route,
-                                    label = "Live TV",
-                                    icon = Icons.Default.LiveTv
-                                )
-                            )
-                            // Lumio : Twitch (admin) — lives et rediffusions des chaînes suivies
-                            if (lumioAdmin) {
-                                add(
-                                    DrawerItem(
-                                        route = Screen.LumioTwitch.route,
-                                        label = "Twitch",
-                                        icon = Icons.Default.OndemandVideo
-                                    )
-                                )
-                            }
-                            // Lumio : Watch Party (salle sur le serveur Lumio, sans compte Nuvio)
-                            add(
-                                DrawerItem(
-                                    route = Screen.WatchParty.route,
-                                    label = "Regarder ensemble",
-                                    icon = Icons.Default.Groups
-                                )
-                            )
-                            // Lumio : liste « À voir » (la même que sur le téléphone)
+                            // Lumio : « À voir » reste dans la barre ; le reste va dans le sous-menu « Plus »
                             add(
                                 DrawerItem(
                                     route = Screen.LumioWatchlist.route,
@@ -1253,27 +1247,26 @@ open class MainActivity : ComponentActivity() {
                                     icon = Icons.Default.Bookmark
                                 )
                             )
-                            // Lumio : calendrier des sorties VOD (radar amtVOD)
                             add(
                                 DrawerItem(
-                                    route = Screen.LumioCalendar.route,
-                                    label = "Calendrier",
-                                    icon = Icons.Default.DateRange
+                                    route = com.nuvio.tv.lumio.LumioDrawerMenu.MORE_ROUTE,
+                                    label = "Plus",
+                                    icon = Icons.Default.Apps,
+                                    expandable = true
                                 )
                             )
-                            add(
-                                DrawerItem(
-                                    route = Screen.Settings.route,
-                                    label = if (com.nuvio.tv.lumio.LumioMode.ENABLED) "Réglages" else strNavSettings,
-                                    iconRes = R.raw.sidebar_settings
-                                )
-                            )
+                            if (lumioMoreOpen) addAll(lumioMoreItems)
                         }
                     }
                     val selectedDrawerRoute = drawerItems.firstOrNull { item ->
                         currentRoute == item.route || currentRoute?.startsWith("${item.route}/") == true
-                    }?.route
-                    val selectedDrawerItem = drawerItems.firstOrNull { it.route == selectedDrawerRoute } ?: drawerItems.first()
+                    }?.route ?: com.nuvio.tv.lumio.LumioDrawerMenu.MORE_ROUTE.takeIf {
+                        // Page du sous-menu fermé : « Plus » est mis en avant
+                        lumioMoreItems.any { item -> currentRoute == item.route || currentRoute?.startsWith("${item.route}/") == true }
+                    }
+                    val selectedDrawerItem = drawerItems.firstOrNull { it.route == selectedDrawerRoute && !it.expandable }
+                        ?: lumioMoreItems.firstOrNull { item -> currentRoute == item.route || currentRoute?.startsWith("${item.route}/") == true }
+                        ?: drawerItems.first()
 
                     val confirmExitEnabled by profileManager.confirmExitEnabled.collectAsState()
                     var backPressedOnce by remember { mutableStateOf(false) }
@@ -2132,6 +2125,23 @@ private fun ModernSidebarScaffold(
     // Labels and icons are always at full size — the panel is rendered
     // complete and the open/close animation is purely graphicsLayer.
     val sidebarLabelAlpha = 1f
+    // Lumio : flou logiciel du contenu quand RenderEffect n'existe pas (Android 11 et moins)
+    val lumioSoftBlurNeeded = com.nuvio.tv.lumio.LumioMode.ENABLED &&
+        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
+    val lumioSnapLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    var lumioBlurBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(isSidebarExpanded, lumioSoftBlurNeeded) {
+        if (!lumioSoftBlurNeeded) return@LaunchedEffect
+        if (isSidebarExpanded) {
+            val snap = runCatching { lumioSnapLayer.toImageBitmap() }.getOrNull() ?: return@LaunchedEffect
+            lumioBlurBitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.nuvio.tv.lumio.LumioSoftBlur.blur(snap.asAndroidBitmap())?.asImageBitmap()
+            }
+        } else {
+            delay(500)
+            lumioBlurBitmap = null
+        }
+    }
     val sidebarExpandProgress by sidebarTransition.animateFloat(
         transitionSpec = {
             if (targetState) {
@@ -2207,6 +2217,13 @@ private fun ModernSidebarScaffold(
                 .then(
                     if (shouldApplySidebarHaze) Modifier.hazeSource(state = sidebarHazeState)
                     else Modifier
+                )
+                // Lumio (Android 11 et moins) : on garde l'image du contenu pour la flouter à l'ouverture du menu
+                .then(
+                    if (lumioSoftBlurNeeded) Modifier.drawWithContent {
+                        lumioSnapLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(lumioSnapLayer)
+                    } else Modifier
                 )
                 // Lumio : menu ouvert → le contenu se floute progressivement, au rythme de l'ouverture (Android 12+)
                 .graphicsLayer {
@@ -2300,6 +2317,19 @@ private fun ModernSidebarScaffold(
             }
         }
 
+        // Lumio (Android 11 et moins) : image floutée du contenu, qui apparaît au rythme de l'ouverture du menu
+        val lumioBlurred = lumioBlurBitmap
+        if (lumioSoftBlurNeeded && lumioBlurred != null && showSidebar && sidebarShowExpandedPanel) {
+            Image(
+                bitmap = lumioBlurred,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = sidebarExpandProgress }
+            )
+        }
         // Lumio : voile qui s'assombrit avec l'ouverture du menu (plus foncé près du menu), sur toutes les box
         if (com.nuvio.tv.lumio.LumioMode.ENABLED && showSidebar && sidebarShowExpandedPanel) {
             Box(
@@ -2397,7 +2427,11 @@ private fun ModernSidebarScaffold(
                         panelShape = panelShape,
                         drawerItemFocusRequesters = drawerItemFocusRequesters,
                         onDrawerItemFocused = { focusedDrawerIndex = it },
-                        onDrawerItemClick = { targetRoute ->
+                        onDrawerItemClick = click@{ targetRoute ->
+                            if (targetRoute == com.nuvio.tv.lumio.LumioDrawerMenu.MORE_ROUTE) {
+                                com.nuvio.tv.lumio.LumioDrawerMenu.open = !com.nuvio.tv.lumio.LumioDrawerMenu.open
+                                return@click
+                            }
                             keyboardController?.hide()
                             onNavigate(targetRoute)
                             navigateToDrawerRoute(

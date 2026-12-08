@@ -1157,6 +1157,7 @@ private fun PlaybackNavHost(
                     )
                 },
                 onOpenPartyMedia = ::openPartyMedia,
+                onJoinPartyWithCode = { navController.navigate(Screen.WatchParty.createRoute()) },
                 onPlaybackErrorBack = {
                     val returnedToStream = popBackToStream()
                     if (!returnedToStream) {

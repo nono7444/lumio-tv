@@ -76,6 +76,7 @@ fun PartyPanel(
     onCatchUp: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onJoinWithCode: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
@@ -116,6 +117,7 @@ fun PartyPanel(
                         isSupported = isSupported,
                         canStart = canStart,
                         onStart = onStart,
+                        onJoinWithCode = onJoinWithCode,
                     )
                 } else {
                     PartyContent(
@@ -145,6 +147,7 @@ private fun StartContent(
     isSupported: Boolean,
     canStart: Boolean,
     onStart: () -> Unit,
+    onJoinWithCode: (() -> Unit)? = null,
 ) {
     val startFocusRequester = remember { FocusRequester() }
     val canPress = isSupported && canStart
@@ -189,7 +192,17 @@ private fun StartContent(
                     .focusRequester(startFocusRequester),
             )
         }
-        ExperimentalNote()
+        // Lumio : un ami a déjà créé la salle → on entre son code
+        if (onJoinWithCode != null && isSupported) {
+            DialogButton(
+                text = "Rejoindre avec un code",
+                onClick = onJoinWithCode,
+                isPrimary = false,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (!com.nuvio.tv.lumio.LumioMode.ENABLED) ExperimentalNote()
     }
 }
 
