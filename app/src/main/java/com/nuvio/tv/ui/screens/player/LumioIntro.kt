@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -112,7 +113,7 @@ private fun DrawScope.drawIntro(t: Float) {
     val dive = phase(t, 1100f, 2650f)           // on plonge dans le L
     val diveE = dive * dive * dive              // accélère comme une caméra qui fonce
 
-    val zoom = 1f + 0.06f * hold + 26f * diveE
+    val zoom = 1f + 0.06f * hold + 70f * diveE
     val pivot = Offset(x0 + w / 2f, center.y)   // on plonge dans la barre verticale
 
     // Lueur douce derrière le L pendant qu'il se dessine
@@ -125,7 +126,11 @@ private fun DrawScope.drawIntro(t: Float) {
             alpha = glow
         )
     }
-    withTransform({ scale(zoom, zoom, pivot) }) {
+    // La caméra se recentre sur la barre en plongeant (les bandes finissent par remplir tout l'écran)
+    withTransform({
+        translate(left = (center.x - pivot.x) * diveE)
+        scale(zoom, zoom, pivot)
+    }) {
         val letterAlpha = 1f - phase(t, 1350f, 1700f)
         // Pied (dessous), puis barre verticale par-dessus, avec l'ombre du pli comme un ruban plié
         if (base > 0f) {
@@ -154,15 +159,12 @@ private fun DrawScope.drawIntro(t: Float) {
                 )
             }
         }
-        // Reflet qui balaie le L pendant la pause
+        // Reflet qui balaie le L pendant la pause (seulement sur la lettre)
         if (hold in 0.01f..0.99f) {
             val sx = x0 - w + (foot + w * 2) * hold
-            drawRect(
-                brush = Brush.horizontalGradient(listOf(Color.Transparent, Color(0x55FFFFFF), Color.Transparent), startX = sx - w, endX = sx + w),
-                topLeft = Offset(x0, top),
-                size = Size(foot, h),
-                alpha = letterAlpha
-            )
+            val sweep = Brush.horizontalGradient(listOf(Color.Transparent, Color(0x55FFFFFF), Color.Transparent), startX = sx - w, endX = sx + w)
+            drawRect(brush = sweep, topLeft = Offset(x0, top), size = Size(w, h), alpha = letterAlpha)
+            drawRect(brush = sweep, topLeft = Offset(x0 + w, bottom - w), size = Size(foot - w, w), alpha = letterAlpha)
         }
         // Plongée : la barre du L est faite de dizaines de bandes de lumière de toutes les couleurs, qui s'étirent
         // jusqu'aux bords, glissent chacune à sa vitesse, puis s'éteignent depuis les côtés vers le centre
@@ -179,16 +181,28 @@ private fun DrawScope.drawIntro(t: Float) {
                 val a = s.alpha * min(1f, p * 2.5f) * fadeOut
                 if (a <= 0.01f) continue
                 val top0 = center.y - reach + slide
+                val sw = max(s.w * w, 0.5f)
+                // Bande « en relief » : plus claire au centre, plus sombre sur les bords, comme un ruban de lumière
                 drawRect(
-                    brush = Brush.verticalGradient(
-                        listOf(Color.Transparent, s.color, s.color, s.color.copy(alpha = 0.6f), Color.Transparent),
-                        startY = top0, endY = top0 + reach * 2f
+                    brush = Brush.horizontalGradient(
+                        listOf(s.color.copy(alpha = 0.35f), s.color, Color.White.copy(alpha = 0.35f).compositeOver(s.color), s.color, s.color.copy(alpha = 0.35f)),
+                        startX = sx, endX = sx + sw
                     ),
                     topLeft = Offset(sx, top0),
-                    size = Size(max(s.w * w, 0.5f), reach * 2f),
+                    size = Size(sw, reach * 2f),
                     alpha = a,
                     blendMode = if (s.bright) BlendMode.Plus else BlendMode.SrcOver
                 )
+                // Halo des bandes les plus lumineuses
+                if (s.bright) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(listOf(Color.Transparent, s.color.copy(alpha = 0.35f), Color.Transparent), startX = sx - sw * 2f, endX = sx + sw * 3f),
+                        topLeft = Offset(sx - sw * 2f, top0),
+                        size = Size(sw * 5f, reach * 2f),
+                        alpha = a,
+                        blendMode = BlendMode.Plus
+                    )
+                }
             }
             // Halo lumineux au cœur de la plongée
             drawRect(
@@ -202,5 +216,12 @@ private fun DrawScope.drawIntro(t: Float) {
                 blendMode = BlendMode.Plus
             )
         }
+    }
+    // Assombrissement en haut et en bas pendant la plongée (profondeur)
+    if (dive > 0f) {
+        drawRect(
+            brush = Brush.verticalGradient(0f to Color.Black, 0.22f to Color.Transparent, 0.78f to Color.Transparent, 1f to Color.Black),
+            alpha = min(1f, dive * 2f)
+        )
     }
 }
