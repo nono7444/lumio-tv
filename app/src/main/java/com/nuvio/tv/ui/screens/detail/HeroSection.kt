@@ -323,9 +323,9 @@ fun HeroContentSection(
                             }
                         )
 
-                        // Lumio (compte admin) : « Streaming » toujours visible, même si le titre est sur le serveur ou absent.
-                        // Ouvre la fenêtre 1080p / 4K → sources (TorBox, AllDebrid, WAStream). Séries : depuis chaque épisode.
-                        if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.media != null && meta.apiType == "movie") {
+                        // Lumio (compte admin) : « Streaming » toujours visible, à côté de « Lire » ou de « Télécharger »,
+                        // films et séries (épisode proposé). Ouvre la fenêtre qualité → sources (TorBox, AllDebrid, WAStream).
+                        if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumio.media != null) {
                             val ctx = androidx.compose.ui.platform.LocalContext.current
                             var canStream by remember { mutableStateOf(false) }
                             LaunchedEffect(Unit) { canStream = com.nuvio.tv.lumio.LumioStreamAccess.allowed(ctx) }
@@ -336,7 +336,10 @@ fun HeroContentSection(
                                     onClick = {
                                         com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.request =
                                             com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.Req(
-                                                type = "movie",
+                                                // Série : l'épisode proposé par « Lire » (ou S1E1)
+                                                type = if (lumio.type == "tv") "tv" else "movie",
+                                                season = if (lumio.type == "tv") prepS else null,
+                                                episode = if (lumio.type == "tv") prepE else null,
                                                 tmdbId = lumio.media?.tmdbId,
                                                 imdbId = meta.imdbId?.takeIf { it.startsWith("tt") } ?: meta.id.takeIf { it.startsWith("tt") },
                                                 title = meta.name,
@@ -579,16 +582,23 @@ internal fun PlayButton(
                     Modifier
                 }
             ),
-        colors = ButtonDefaults.colors(
+        // Lumio : au repos verre discret, focalisé blanc + texte noir, léger agrandissement (plus d'anneau de couleur)
+        colors = if (com.nuvio.tv.lumio.LumioMode.ENABLED) ButtonDefaults.colors(
+            containerColor = androidx.compose.ui.graphics.Color(0x2EFFFFFF),
+            focusedContainerColor = androidx.compose.ui.graphics.Color.White,
+            contentColor = androidx.compose.ui.graphics.Color.White,
+            focusedContentColor = androidx.compose.ui.graphics.Color.Black
+        ) else ButtonDefaults.colors(
             containerColor = androidx.compose.ui.graphics.Color.White,
             focusedContainerColor = androidx.compose.ui.graphics.Color.White,
             contentColor = androidx.compose.ui.graphics.Color.Black,
             focusedContentColor = androidx.compose.ui.graphics.Color.Black
         ),
+        scale = if (com.nuvio.tv.lumio.LumioMode.ENABLED) ButtonDefaults.scale(focusedScale = 1.05f) else ButtonDefaults.scale(),
         shape = ButtonDefaults.shape(
             shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
         ),
-        border = ButtonDefaults.border(
+        border = if (com.nuvio.tv.lumio.LumioMode.ENABLED) ButtonDefaults.border() else ButtonDefaults.border(
             focusedBorder = Border(
                 border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
                 shape = RoundedCornerShape(NuvioTheme.spacing.xxl)
@@ -618,7 +628,8 @@ internal fun PlayButton(
             ) {
                 Text(
                     text = text ?: "",
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (com.nuvio.tv.lumio.LumioMode.ENABLED) androidx.compose.ui.text.font.FontWeight.SemiBold else null
                 )
             }
         }
@@ -644,17 +655,18 @@ private fun ActionIconButtonPainter(
             }
             .focusProperties { up = FocusRequester.Cancel },
         colors = IconButtonDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.Secondary,
+            containerColor = if (com.nuvio.tv.lumio.LumioMode.ENABLED) Color(0x2EFFFFFF) else NuvioTheme.colors.BackgroundCard,
+            focusedContainerColor = if (com.nuvio.tv.lumio.LumioMode.ENABLED) Color.White else NuvioTheme.colors.Secondary,
             contentColor = NuvioTheme.colors.TextPrimary,
-            focusedContentColor = NuvioTheme.colors.OnSecondary
+            focusedContentColor = if (com.nuvio.tv.lumio.LumioMode.ENABLED) Color.Black else NuvioTheme.colors.OnSecondary
         ),
-        border = IconButtonDefaults.border(
+        border = if (com.nuvio.tv.lumio.LumioMode.ENABLED) IconButtonDefaults.border() else IconButtonDefaults.border(
             focusedBorder = Border(
                 border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
                 shape = CircleShape
             )
         ),
+        scale = if (com.nuvio.tv.lumio.LumioMode.ENABLED) IconButtonDefaults.scale(focusedScale = 1.08f) else IconButtonDefaults.scale(),
         shape = IconButtonDefaults.shape(
             shape = CircleShape
         )
@@ -743,17 +755,19 @@ private fun ActionIconButton(
                 }
             },
         colors = IconButtonDefaults.colors(
-            containerColor = if (selected) selectedContainerColor else NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.Secondary,
+            containerColor = if (selected) selectedContainerColor else if (com.nuvio.tv.lumio.LumioMode.ENABLED) Color(0x2EFFFFFF) else NuvioTheme.colors.BackgroundCard,
+            // Lumio : focalisé = blanc + icône noire, comme les autres boutons
+            focusedContainerColor = if (com.nuvio.tv.lumio.LumioMode.ENABLED) Color.White else NuvioTheme.colors.Secondary,
             contentColor = if (selected) selectedContentColor else NuvioTheme.colors.TextPrimary,
-            focusedContentColor = NuvioTheme.colors.OnSecondary
+            focusedContentColor = if (com.nuvio.tv.lumio.LumioMode.ENABLED) Color.Black else NuvioTheme.colors.OnSecondary
         ),
-        border = IconButtonDefaults.border(
+        border = if (com.nuvio.tv.lumio.LumioMode.ENABLED) IconButtonDefaults.border() else IconButtonDefaults.border(
             focusedBorder = Border(
                 border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
                 shape = CircleShape
             )
         ),
+        scale = if (com.nuvio.tv.lumio.LumioMode.ENABLED) IconButtonDefaults.scale(focusedScale = 1.08f) else IconButtonDefaults.scale(),
         shape = IconButtonDefaults.shape(
             shape = CircleShape
         )

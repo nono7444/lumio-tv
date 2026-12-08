@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
@@ -247,7 +248,10 @@ private fun SidebarNavigationItem(
     val shape = RoundedCornerShape(NuvioRadii.tokens.full)
     val palette = NuvioTheme.palette
     val accentColor = palette.secondary
+    // Lumio : focalisé = blanc + texte noir (lisible de loin) ; page en cours = léger fond blanc
     val backgroundColorTarget = when {
+        com.nuvio.tv.lumio.LumioMode.ENABLED && isFocused -> Color.White
+        com.nuvio.tv.lumio.LumioMode.ENABLED && selected -> Color.White.copy(alpha = 0.12f)
         isFocused && selected -> accentColor.copy(alpha = 0.28f)
         isFocused -> Color.White.copy(alpha = 0.12f)
         selected -> accentColor.copy(alpha = 0.15f)
@@ -261,6 +265,8 @@ private fun SidebarNavigationItem(
     val backgroundColor = if (selected && !isFocused) backgroundColorTarget else animatedBackgroundColor
 
     val contentColorTarget = when {
+        com.nuvio.tv.lumio.LumioMode.ENABLED && isFocused -> Color.Black
+        com.nuvio.tv.lumio.LumioMode.ENABLED && selected -> Color.White
         selected -> accentColor
         isFocused -> colors.TextPrimary
         else -> colors.text.onOverlay
@@ -272,8 +278,9 @@ private fun SidebarNavigationItem(
     )
     val contentColor = if (selected && !isFocused) contentColorTarget else animatedContentColor
 
-    val iconBrush = if (selected) palette.accentBrush() else null
+    val iconBrush = if (selected && !com.nuvio.tv.lumio.LumioMode.ENABLED) palette.accentBrush() else null
     val iconTintTarget = when {
+        com.nuvio.tv.lumio.LumioMode.ENABLED && isFocused -> Color.Black
         selected -> Color.White
         isFocused -> colors.TextPrimary
         else -> colors.text.onOverlay
@@ -285,7 +292,7 @@ private fun SidebarNavigationItem(
     )
     val iconTint = if (selected && !isFocused) iconTintTarget else animatedIconTint
     val itemScale by animateFloatAsState(
-        targetValue = if (isFocused) 1.1f else 1f,
+        targetValue = if (isFocused) (if (com.nuvio.tv.lumio.LumioMode.ENABLED) 1.04f else 1.1f) else 1f,
         animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.fast, easing = NuvioMotion.tokens.easings.standard),
         label = "sidebarItemScale"
     )
@@ -372,7 +379,13 @@ private fun SidebarNavigationItem(
             color = contentColor,
             modifier = Modifier
                 .weight(1f)
-                .graphicsLayer { alpha = labelAlpha }
+                .graphicsLayer { alpha = labelAlpha },
+            // Lumio : libellés plus grands et plus nets (lecture à 3 m)
+            style = if (com.nuvio.tv.lumio.LumioMode.ENABLED) {
+                androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            } else {
+                androidx.tv.material3.LocalTextStyle.current
+            }
         )
         }
     }

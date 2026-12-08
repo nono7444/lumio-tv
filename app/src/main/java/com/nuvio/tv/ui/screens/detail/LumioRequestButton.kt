@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Download
@@ -228,10 +229,11 @@ fun LumioPrimaryButton(
                 }
             },
             shape = ButtonDefaults.shape(shape),
+            scale = ButtonDefaults.scale(focusedScale = 1.05f),
             modifier = Modifier
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .onFocusChanged { if (it.isFocused) onFocused() }
-                .widthIn(min = 260.dp)
+                .widthIn(min = 200.dp)
                 .clip(shape)
                 .drawBehind {
                     if (!isRequest) {
@@ -247,9 +249,10 @@ fun LumioPrimaryButton(
                     focusedContentColor = Color.Black
                 )
             } else if (isRequest) {
+                // Comme « Lire » / « Streaming » : verre au repos, blanc + texte noir au focus
                 ButtonDefaults.colors(
-                    containerColor = Color.White,
-                    contentColor = Color.Black,
+                    containerColor = Color(0x2EFFFFFF),
+                    contentColor = Color.White,
                     focusedContainerColor = Color.White,
                     focusedContentColor = Color.Black
                 )
@@ -377,102 +380,85 @@ private fun LumioRequestDialog(
         runCatching { firstFocus.requestFocus() }
     }
 
-    NuvioDialog(
+    com.nuvio.tv.ui.screens.lumio.LumioSheet(
         onDismiss = onDismiss,
         title = if (type == "tv") "$verb la série" else "$verb le film",
-        subtitle = meta.name,
-        width = 560.dp
+        subtitle = meta.name
     ) {
-        if (type == "tv" && seasons.isNotEmpty()) {
-            LazyColumn(modifier = Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(modifier = Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (type == "tv" && seasons.isNotEmpty()) {
                 item {
                     val all = requestable.isNotEmpty() && requestable.all { it in selected }
-                    ToggleRow(
-                        text = "Toutes les saisons",
-                        on = all,
+                    com.nuvio.tv.ui.screens.lumio.LumioOption(
+                        title = "Toutes les saisons",
+                        selected = all,
                         enabled = requestable.isNotEmpty(),
                         modifier = Modifier.focusRequester(firstFocus)
                     ) { selected = if (all) emptySet() else requestable.toSet() }
                 }
                 items(seasons) { (n, st) ->
                     val can = st == MediaStatus.UNKNOWN
-                    ToggleRow(
-                        text = "Saison $n" + (statusLabel(st)?.let { " · ${it.first}" } ?: ""),
-                        on = if (can) n in selected else true,
+                    com.nuvio.tv.ui.screens.lumio.LumioOption(
+                        title = "Saison $n",
+                        trailing = statusLabel(st)?.first,
+                        selected = if (can) n in selected else true,
                         enabled = can
                     ) { selected = if (n in selected) selected - n else selected + n }
                 }
             }
-        }
-
-        if (folders.size > 1) {
-            Text("Dossier", style = MaterialTheme.typography.labelLarge, color = NuvioTheme.extendedColors.textSecondary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                folders.forEach { f ->
-                    val on = f.path == folder
-                    Button(
-                        onClick = { folder = f.path },
-                        colors = ButtonDefaults.colors(
-                            containerColor = if (on) Color.White else Color(0x22FFFFFF),
-                            contentColor = if (on) Color.Black else Color.White,
-                            focusedContainerColor = Color.White,
-                            focusedContentColor = Color.Black
-                        ),
+            if (folders.size > 1) {
+                item { com.nuvio.tv.ui.screens.lumio.LumioSheetLabel("Dossier") }
+                items(folders) { f ->
+                    com.nuvio.tv.ui.screens.lumio.LumioOption(
+                        title = f.path.trimEnd('/').substringAfterLast('/').replaceFirstChar { it.uppercase() },
+                        icon = androidx.compose.material.icons.Icons.Rounded.Folder,
+                        selected = f.path == folder,
                         modifier = if (type == "movie" && f == folders.first()) Modifier.focusRequester(firstFocus) else Modifier
-                    ) { Text(f.path.trimEnd('/').substringAfterLast('/').replaceFirstChar { it.uppercase() }) }
+                    ) { folder = f.path }
                 }
             }
         }
 
         me?.let {
-            if (!it.autoApprove) Text("Ta demande devra être validée par l'admin.", color = Color(0xFFFF9F0A))
+            if (!it.autoApprove) Text("Ta demande devra être validée par l'admin.", color = Color(0xFFFF9F0A), modifier = Modifier.padding(start = 18.dp, top = 8.dp))
             if (type == "movie" && it.quotaLimit > 0 && it.quotaRemaining != null)
-                Text("Il te reste ${it.quotaRemaining} film(s) sur ${it.quotaLimit} tous les ${it.quotaDays} jours.", color = NuvioTheme.extendedColors.textSecondary)
+                Text("Il te reste ${it.quotaRemaining} film(s) sur ${it.quotaLimit} tous les ${it.quotaDays} jours.", color = NuvioTheme.extendedColors.textSecondary, modifier = Modifier.padding(start = 18.dp, top = 4.dp))
         }
-        message?.let { Text(it, color = Color(0xFFFF453A)) }
+        message?.let { Text(it, color = Color(0xFFFF453A), modifier = Modifier.padding(start = 18.dp, top = 8.dp)) }
 
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = {
-                    if (busy) return@Button
-                    busy = true
-                    message = null
-                    scope.launch {
-                        try {
-                            client.request(
-                                type = type,
-                                tmdbId = media.tmdbId ?: meta.lumioTmdb(),
-                                imdbId = meta.lumioImdb(),
-                                tvdbId = media.tvdbId,
-                                title = meta.name,
-                                year = meta.releaseInfo?.take(4),
-                                poster = meta.poster,
-                                backdrop = meta.background,
-                                seasons = if (type == "tv") selected.sorted() else emptyList(),
-                                folder = folder
-                            )
-                            onDone()
-                        } catch (e: Exception) {
-                            message = e.message ?: "Demande impossible"
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
+        com.nuvio.tv.ui.screens.lumio.LumioSheetActions {
+            com.nuvio.tv.ui.screens.lumio.LumioSheetButton("Annuler") { onDismiss() }
+            com.nuvio.tv.ui.screens.lumio.LumioSheetButton(
+                text = if (busy) "Envoi…" else if (type == "tv" && selected.isNotEmpty()) "$verb (${selected.size})" else verb,
+                primary = true,
                 enabled = !busy && (type == "movie" || selected.isNotEmpty()),
                 modifier = if (type == "movie" && folders.size <= 1) Modifier.focusRequester(firstFocus) else Modifier
             ) {
-                Text(
-                    if (busy) "Envoi…"
-                    else if (type == "tv" && selected.isNotEmpty()) "$verb (${selected.size})"
-                    else verb
-                )
+                if (busy) return@LumioSheetButton
+                busy = true
+                message = null
+                scope.launch {
+                    try {
+                        client.request(
+                            type = type,
+                            tmdbId = media.tmdbId ?: meta.lumioTmdb(),
+                            imdbId = meta.lumioImdb(),
+                            tvdbId = media.tvdbId,
+                            title = meta.name,
+                            year = meta.releaseInfo?.take(4),
+                            poster = meta.poster,
+                            backdrop = meta.background,
+                            seasons = if (type == "tv") selected.sorted() else emptyList(),
+                            folder = folder
+                        )
+                        onDone()
+                    } catch (e: Exception) {
+                        message = e.message ?: "Demande impossible"
+                    } finally {
+                        busy = false
+                    }
+                }
             }
-            Button(
-                onClick = onDismiss,
-                colors = ButtonDefaults.colors(containerColor = Color(0x22FFFFFF), contentColor = Color.White)
-            ) { Text("Annuler") }
         }
     }
 }

@@ -154,7 +154,7 @@ fun LumioPlatformsScreen(
                             focusedContainerColor = Color.White,
                             focusedContentColor = Color.Black
                         )
-                    ) { Text(label) }
+                    ) { Text(label, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }
@@ -200,17 +200,17 @@ private fun PosterGridRow(row: List<LumioPlatformTitle>, onOpen: (String, Int) -
                         } else {
                             Text(t.title, color = Color.White, modifier = Modifier.align(Alignment.Center).padding(8.dp))
                         }
-                        // Pastille : déjà sur le serveur ou à demander
-                        Text(
-                            if (t.available) "✓ Dispo" else "À demander",
+                        // Pastille seulement sur ce qui est déjà sur le serveur (moins de bruit sur les affiches)
+                        if (t.available) Text(
+                            "✓ Dispo",
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(6.dp)
                                 .background(
-                                    if (t.available) Color(0xEB1EA05A) else Color(0xB8000000),
+                                    Color(0xEB1EA05A),
                                     RoundedCornerShape(50)
                                 )
                                 .padding(horizontal = 7.dp, vertical = 2.dp)

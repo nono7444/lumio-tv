@@ -2,6 +2,10 @@
 
 package com.nuvio.tv.ui.screens.lumio
 
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+
 // Lumio : onglet Live TV, comme sur l'iPhone. Les sources (listes IPTV M3U / Xtream) sont celles ajoutées
 // dans Lumio sur le téléphone : il les envoie au serveur Lumio (sur ton compte), la TV les lit de là.
 // Chaînes groupées (France d'abord), favoris, lecture dans le lecteur de Lumio TV.
@@ -356,27 +360,25 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
     }
     menu?.let { e ->
         val firstFocus = remember(e) { androidx.compose.ui.focus.FocusRequester() }
-        LaunchedEffect(e) { runCatching { firstFocus.requestFocus() } }
+        LaunchedEffect(e) { kotlinx.coroutines.delay(150); runCatching { firstFocus.requestFocus() } }
         // Options de la chaîne : choisir la qualité, ajouter / retirer des favoris
         val fav = e.variants.any { it.ch.key in favorites }
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xE6000000)), contentAlignment = Alignment.Center) {
-            Column(
-                modifier = Modifier.width(420.dp).background(Color(0xFF16171D), RoundedCornerShape(20.dp)).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        LumioSheet(onDismiss = { menu = null }, title = e.name, subtitle = "Qualité et favoris", width = 560.dp) {
+            e.variants.forEachIndexed { i, v ->
+                LumioOption(
+                    title = "Regarder en ${v.quality.ifEmpty { "qualité standard" }}",
+                    icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow,
+                    modifier = if (i == 0) Modifier.focusRequester(firstFocus) else Modifier
+                ) { menu = null; play(v.ch) }
+            }
+            LumioSheetDivider()
+            LumioOption(
+                title = if (fav) "Retirer des favoris" else "Ajouter aux favoris",
+                icon = if (fav) androidx.compose.material.icons.Icons.Rounded.Star else androidx.compose.material.icons.Icons.Rounded.StarBorder
             ) {
-                Text(e.name, color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
-                e.variants.forEachIndexed { i, v ->
-                    MenuButton(
-                        "▶  Regarder en ${v.quality.ifEmpty { "qualité standard" }}",
-                        if (i == 0) Modifier.focusRequester(firstFocus) else Modifier
-                    ) { menu = null; play(v.ch) }
-                }
-                MenuButton(if (fav) "★  Retirer des favoris" else "☆  Ajouter aux favoris") {
-                    favorites = if (fav) favorites - e.variants.map { it.ch.key }.toSet() else favorites + e.default.ch.key
-                    prefs.edit().putStringSet("favorites", favorites).apply()
-                    menu = null
-                }
-                MenuButton("Fermer") { menu = null }
+                favorites = if (fav) favorites - e.variants.map { it.ch.key }.toSet() else favorites + e.default.ch.key
+                prefs.edit().putStringSet("favorites", favorites).apply()
+                menu = null
             }
         }
     }
@@ -395,7 +397,7 @@ private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
             focusedContainerColor = Color.White,
             focusedContentColor = Color.Black
         )
-    ) { Text(label, maxLines = 1) }
+    ) { Text(label, maxLines = 1, fontWeight = FontWeight.SemiBold) }
 }
 
 

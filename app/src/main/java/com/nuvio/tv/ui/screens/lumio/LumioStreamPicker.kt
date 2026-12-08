@@ -33,6 +33,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -105,66 +110,82 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
             .onFailure { error = it.message ?: "Recherche impossible" }
     }
 
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
-            Column(
-                modifier = Modifier
-                    .width(760.dp)
-                    .heightIn(max = 560.dp)
-                    .background(Color(0xFF16171D), RoundedCornerShape(28.dp))
-                    .padding(32.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                Text(label, style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (quality == null) {
-                    // Étape 1 : la qualité
-                    Text("Choisis la qualité", color = Color(0xB3FFFFFF), style = MaterialTheme.typography.titleMedium)
-                    val first = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        val server = req.onServer
-                        if (server != null) {
-                            // Déjà sur le serveur : « Lire » en premier (Jellyfin, qualité d'origine)
-                            QualityTile("Lire", "sur le serveur", Modifier.weight(1f).focusRequester(first)) { close(); server() }
-                            QualityTile("1080p", "streaming", Modifier.weight(1f)) { pickQuality(1080) }
-                        } else {
-                            QualityTile("1080p", "rapide", Modifier.weight(1f).focusRequester(first)) { pickQuality(1080) }
-                        }
-                        QualityTile("4K", "plus lourd", Modifier.weight(1f)) { pickQuality(2160) }
-                    }
-                } else {
-                    // Étape 2 : les sources
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Sources ${if (quality == 2160) "4K" else "1080p"}", color = Color(0xB3FFFFFF), style = MaterialTheme.typography.titleMedium)
-                        if (sources == null && error == null) LumioGoogleSpinner(size = 22.dp, stroke = 3.dp)
-                    }
-                    when {
-                        opening != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            LumioGoogleSpinner(size = 28.dp, stroke = 3.dp)
-                            Text("Ouverture : $opening…", color = Color.White)
-                        }
-                        error != null -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text(error ?: "", color = Color.White)
-                            PickerButton("Autre qualité") { quality = null; error = null }
-                        }
-                        sources == null -> Text("Recherche dans les caches et sur les sites…", color = Color(0x99FFFFFF))
-                        else -> {
-                            val first = remember { FocusRequester() }
-                            LaunchedEffect(sources) { delay(150); runCatching { first.requestFocus() } }
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(sources!!, key = { it.id }) { s ->
-                                    SourceRow(s, if (s == sources!!.first()) Modifier.focusRequester(first) else Modifier) {
-                                        opening = s.service
-                                        scope.launch {
-                                            runCatching { client.watchPick(s.id) }
-                                                .onSuccess { url -> close(); onPlay(url, label) }
-                                                .onFailure { opening = null; error = it.message ?: "Source indisponible" }
-                                        }
-                                    }
-                                }
-                                // La qualité est retenue : on peut en changer ici
-                                item(key = "autre-qualite") { PickerButton("Autre qualité") { quality = null; sources = null; error = null } }
+    val qLabel = if (quality == 2160) "4K" else "1080p"
+    LumioSheet(
+        onDismiss = close,
+        title = label,
+        subtitle = when {
+            quality == null -> "Choisis la qualité"
+            opening != null -> "Ouverture : $opening…"
+            sources == null && error == null -> "Recherche en $qLabel dans les caches et sur les sites…"
+            error != null -> "Streaming $qLabel"
+            else -> "Streaming $qLabel · ${sources!!.size} source${if (sources!!.size > 1) "s" else ""}"
+        }
+    ) {
+        val first = remember { FocusRequester() }
+        when {
+            quality == null -> {
+                // Étape 1 : la qualité (et « Lire » quand le titre est déjà sur le serveur)
+                LaunchedEffect(Unit) { delay(120); runCatching { first.requestFocus() } }
+                val server = req.onServer
+                if (server != null) {
+                    LumioOption(
+                        title = "Lire",
+                        detail = "Sur le serveur · qualité d'origine",
+                        icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow,
+                        modifier = Modifier.focusRequester(first)
+                    ) { close(); server() }
+                    LumioSheetDivider()
+                }
+                LumioOption(
+                    title = "Streaming 1080p",
+                    detail = "Démarre vite",
+                    icon = androidx.compose.material.icons.Icons.Rounded.Cloud,
+                    modifier = if (server == null) Modifier.focusRequester(first) else Modifier
+                ) { pickQuality(1080) }
+                LumioOption(
+                    title = "Streaming 4K",
+                    detail = "Meilleure image, plus lourd",
+                    icon = androidx.compose.material.icons.Icons.Rounded.HighQuality
+                ) { pickQuality(2160) }
+            }
+            opening != null || (sources == null && error == null) -> {
+                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.Center) {
+                    LumioGoogleSpinner(size = 34.dp, stroke = 3.dp)
+                }
+            }
+            error != null -> {
+                LaunchedEffect(error) { delay(120); runCatching { first.requestFocus() } }
+                Text(error ?: "", color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 18.dp))
+                LumioSheetActions {
+                    LumioSheetButton("Autre qualité", Modifier.focusRequester(first), primary = true) { quality = null; error = null }
+                    LumioSheetButton("Fermer") { close() }
+                }
+            }
+            else -> {
+                // Étape 2 : les sources, la première déjà sélectionnée → un seul « OK »
+                LaunchedEffect(sources) { delay(150); runCatching { first.requestFocus() } }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(sources!!, key = { it.id }) { s ->
+                        LumioOption(
+                            title = listOfNotNull(s.res ?: s.quality, s.lang).joinToString(" · ").ifBlank { s.name },
+                            detail = s.name.takeIf { it != s.service },
+                            trailing = listOfNotNull(s.via ?: s.service, s.sizeBytes.takeIf { it > 0 }?.let { formatSize(it) }).joinToString(" · "),
+                            modifier = if (s == sources!!.first()) Modifier.focusRequester(first) else Modifier
+                        ) {
+                            opening = s.service
+                            scope.launch {
+                                runCatching { client.watchPick(s.id) }
+                                    .onSuccess { url -> close(); onPlay(url, label) }
+                                    .onFailure { opening = null; error = it.message ?: "Source indisponible" }
                             }
+                        }
+                    }
+                    // La qualité est retenue : on peut en changer ici
+                    item(key = "autre-qualite") {
+                        LumioSheetDivider()
+                        LumioOption(title = "Autre qualité", icon = androidx.compose.material.icons.Icons.Rounded.Tune) {
+                            quality = null; sources = null; error = null
                         }
                     }
                 }
@@ -173,66 +194,7 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
     }
 }
 
-@Composable
-private fun QualityTile(label: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.height(120.dp),
-        shape = ButtonDefaults.shape(RoundedCornerShape(22.dp)),
-        colors = ButtonDefaults.colors(
-            containerColor = Color(0x1FFFFFFF),
-            contentColor = Color.White,
-            focusedContainerColor = Color.White,
-            focusedContentColor = Color.Black
-        )
-    ) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
-            Text(sub, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-@Composable
-private fun PickerButton(label: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        colors = ButtonDefaults.colors(containerColor = Color(0x22FFFFFF), contentColor = Color.White, focusedContainerColor = Color.White, focusedContentColor = Color.Black)
-    ) { Text(label) }
-}
-
-@Composable
-private fun SourceRow(s: LumioStreamSource, modifier: Modifier, onClick: () -> Unit) {
-    // Une ligne = ce qui compte : la qualité, la langue, et d'où vient le lien
-    val via = s.via ?: s.service
-    Button(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = ButtonDefaults.shape(RoundedCornerShape(16.dp)),
-        colors = ButtonDefaults.colors(
-            containerColor = Color(0x14FFFFFF),
-            contentColor = Color.White,
-            focusedContainerColor = Color.White,
-            focusedContentColor = Color.Black
-        )
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                s.res ?: s.quality ?: "?",
-                modifier = Modifier.width(110.dp),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Black
-            )
-            Text(
-                s.lang ?: "Langue ?",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(via, style = MaterialTheme.typography.titleMedium)
-        }
-    }
+private fun formatSize(bytes: Long): String {
+    val gb = bytes / 1_073_741_824.0
+    return if (gb >= 1) String.format(java.util.Locale.FRANCE, "%.1f Go", gb) else "${bytes / 1_048_576} Mo"
 }

@@ -705,7 +705,8 @@ fun MetaDetailsScreen(
                 val yearString = remember(meta.releaseInfo) {
                     formatDetailYearRange(meta.releaseInfo)
                 }
-                // Lumio (compte admin) : un épisode ouvre la fenêtre 1080p / 4K → sources
+                // Lumio (compte admin) : un épisode absent du serveur ouvre la fenêtre Streaming
+                val lumioState = rememberLumioMedia(meta)
                 var lumioCanStream by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) {
                     if (com.nuvio.tv.lumio.LumioMode.ENABLED) lumioCanStream = com.nuvio.tv.lumio.LumioStreamAccess.allowed(context)
@@ -734,9 +735,13 @@ fun MetaDetailsScreen(
                     )
                 }
                 val playEpisode: (Video) -> Unit = playEpisode@{ video ->
-                    if (lumioCanStream && video.season != null && video.episode != null) {
-                        // Épisode déjà sur le serveur : la fenêtre propose « Lire » (Jellyfin) en premier
-                        val onServer = playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)
+                    // Épisode dont la saison est sur le serveur : lecture directe (Jellyfin) ; sinon, pour l'admin, la fenêtre Streaming
+                    val seasonStatus = lumioState.media?.seasons?.firstOrNull { it.number == video.season }?.status
+                    val onServerEp = lumioState.playable && (seasonStatus == null ||
+                        seasonStatus == com.nuvio.tv.lumio.MediaStatus.AVAILABLE ||
+                        seasonStatus == com.nuvio.tv.lumio.MediaStatus.PARTIALLY_AVAILABLE)
+                    if (lumioCanStream && !onServerEp && video.season != null && video.episode != null) {
+                        val onServer = false
                         com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.request =
                             com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.Req(
                                 type = "tv",
