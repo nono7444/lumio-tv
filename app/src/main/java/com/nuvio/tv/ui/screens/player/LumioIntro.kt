@@ -50,7 +50,7 @@ fun LumioIntro(onDone: () -> Unit, modifier: Modifier = Modifier) {
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(Uri.parse("android.resource://${context.packageName}/${R.raw.lumio_intro}")))
-            volume = 0f
+            volume = 0.8f // son de l'intro (deux coups graves puis une nappe), un peu sous le volume du film
             repeatMode = Player.REPEAT_MODE_OFF
             prepare()
             playWhenReady = true

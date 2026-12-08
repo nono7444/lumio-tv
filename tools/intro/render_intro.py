@@ -14,6 +14,7 @@ def srgb(h):  # '#RRGGBB' → linéaire
     c = np.array([int(h[i:i+2], 16) for i in (1, 3, 5)], np.float32) / 255
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).astype(np.float32)
 
+REDS = None
 RED = srgb('#E50914'); RED_D = srgb('#B20710'); RED_DD = srgb('#5C0408'); RED_L = srgb('#FF4D4D')
 SPECTRUM = [srgb(c) for c in ['#E50914', '#FF2E63', '#FF5DA2', '#C724E8', '#7B2CFF', '#3D5AFE', '#1E90FF',
                               '#00B8F0', '#00D1C1', '#3DDC84', '#FFD400', '#FF9500', '#FF4E1A', '#B20710']]
@@ -25,18 +26,19 @@ FOOT = LH * 0.62              # longueur du pied
 X0 = W / 2 - FOOT / 2         # bord gauche
 TOP = H / 2 - LH / 2
 BOT = H / 2 + LH / 2
-PIV = np.array([X0 + LW / 2, H / 2])
+PIV = np.array([X0 + FOOT / 2, H / 2])
 
 # ——— Bandes de lumière (dans l'épaisseur de la barre) ———
 rng = random.Random(7)
-N = 96
+N = 150
 STRIPS = []
 for i in range(N):
-    u0 = i / N + (rng.random() - 0.5) * 0.4 / N
+    u0 = i / N + (rng.random() - 0.5) * 0.4 / N          # position sur la largeur du L (0 = bord gauche, 1 = bout du pied)
     STRIPS.append(dict(
         u=u0, w=(1 / N) * (0.3 + rng.random() * 0.6),
         col=SPECTRUM[rng.randrange(len(SPECTRUM))], gain=0.55 + rng.random() * 0.9,
-        hot=rng.random() < 0.06, speed=(rng.random() - 0.4) * 1.8, len=0.8 + rng.random() * 1.6,
+        red=[srgb(c) for c in ('#E50914', '#B20710', '#FF2A2A', '#831010', '#FF4D4D', '#C11119')][rng.randrange(6)],
+        hot=rng.random() < 0.06, speed=(rng.random() - 0.5) * 1.6, len=0.8 + rng.random() * 1.6,
         die=2.55 + rng.random() * 0.45, born=rng.random() * 0.25))
 
 def clamp(x, a=0.0, b=1.0): return max(a, min(b, x))
@@ -49,7 +51,7 @@ def camera(t):
     push = ease_inout(ph(t, 0.9, 1.45))
     d = ph(t, 1.35, 2.75)
     dive = d ** 2.6
-    z = (1 + 0.07 * push) * math.exp(math.log(140) * dive)
+    z = (1 + 0.07 * push) * math.exp(math.log(38) * dive)
     shift = (W / 2 - PIV[0]) * ease_inout(clamp(d * 1.4))
     return z, shift, d
 
@@ -81,7 +83,7 @@ def render(t):
     z, sh, d = camera(t)
     stem = ease_out(ph(t, 0.25, 0.62))
     foot = ease_out(ph(t, 0.52, 0.88))
-    letter_a = 1 - ph(t, 1.95, 2.25)
+    letter_a = 1 - ph(t, 1.55, 1.85)
     sweep = ph(t, 0.95, 1.45)
 
     def S(x, y): return to_screen(x, y, z, sh)
@@ -132,20 +134,26 @@ def render(t):
 
     # Bandes de lumière : la surface de la barre se révèle faite de fines bandes qui partent du rouge vers tout le spectre
     if d > 0:
-        reveal = ph(d, 0.18, 0.55)
-        spread = ease_inout(ph(d, 0.35, 0.8))
+        reveal = ph(d, 0.08, 0.4)
+        spread = ease_inout(ph(d, 0.3, 0.6)) * (1 - ease_inout(ph(t, 2.2, 2.6)))   # spectre, puis retour au rouge
         for s in STRIPS:
             pa = clamp((reveal - s['born']) / 0.4)
             if pa <= 0: continue
             death = 1 - ph(t, s['die'], s['die'] + 0.22)
             if death <= 0: continue
             a = pa * death
-            wx0 = X0 + s['u'] * LW; wx1 = wx0 + s['w'] * LW
+            wx0 = X0 + s['u'] * FOOT; wx1 = wx0 + s['w'] * FOOT
+            # Forme de départ : la lettre elle-même (barre = toute la hauteur, pied = son épaisseur),
+            # puis chaque bande s'étire en hauteur et glisse à sa vitesse
+            in_stem = s['u'] * FOOT < LW
+            sy0, sy1 = (TOP, BOT) if in_stem else (BOT - LW, BOT)
+            g = ease_inout(clamp(d * 1.3))
             slide = s['speed'] * LH * 0.9 * d
             half = LH * 0.5 * (s['len'] + 2.5 * d)
-            wy0 = H / 2 - half + slide; wy1 = H / 2 + half + slide
+            wy0 = sy0 * (1 - g) + (H / 2 - half + slide) * g
+            wy1 = sy1 * (1 - g) + (H / 2 + half + slide) * g
             ax, ay = S(wx0, wy0); bx, by = S(wx1, wy1)
-            base = RED * (1 - spread) + s['col'] * spread
+            base = s['red'] * (1 - spread) + s['col'] * spread
             gain = s['gain'] * (1.8 if s['hot'] else 1.0)
             def bcol(xs, ys, ax=ax, bx=bx, ay=ay, by=by, base=base, gain=gain, hot=s['hot']):
                 u = np.clip((xs - ax) / max(bx - ax, 1e-3), 0, 1)
