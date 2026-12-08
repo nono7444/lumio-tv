@@ -12,6 +12,7 @@ Base : NuvioMedia/NuvioTV, commit `17f410a` (15 octobre 2026), mise à jour le 7
 - « Regarder sur la TV » : un titre envoyé depuis l'appli Lumio du téléphone (même compte) par le serveur Lumio se lance tout seul sur la TV, à la même minute (vérifié toutes les 4 s quand l'appli est ouverte).
 - Design Lumio : fenêtres (Streaming, Télécharger / Demander, options d'une chaîne) refaites en liste sobre sur fond assombri ; boutons de la fiche et menu latéral : focus blanc + texte noir, agrandissement léger ; « Streaming » aussi sur les séries ; « À demander » retiré des affiches des plateformes.
 - TV en direct façon appli de chaîne : programme en cours de la chaîne sélectionnée en grand (image, horaire, progression, à suivre) et vignettes 16:9 avec l'image du programme, le logo et le temps restant (guide du serveur Lumio).
+- Animation d'ouverture « L » (Lumio) avant chaque lecture, directe ou en streaming ; la vidéo attend la fin de l'animation.
 - Accueil : en haut à droite, le nom du compte et l'écusson de rang sont remplacés par une icône « serveur » avec un point vert (en ligne) ou rouge (injoignable).
 - Mise à jour NuvioTV de novembre 2026 : les choix de Lumio sont gardés (qualité d'origine sans bouton Sources, nom et textes Lumio) ; la « Watch party » de Nuvio reste inactive, ses services en ligne n'étant pas configurés.
 - Nom, icônes, bannières et logos remplacés (Lumio TV). Les marques et logos Nuvio ne sont pas utilisés.

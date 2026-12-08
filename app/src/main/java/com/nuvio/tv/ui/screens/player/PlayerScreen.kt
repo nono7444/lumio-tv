@@ -246,6 +246,8 @@ fun PlayerScreen(
     val postPlayRecommendationFocusRequester = remember { FocusRequester() }
     val postPlayRecommendationPlayerWindowFocusRequester = remember { FocusRequester() }
     var skipButtonActuallyVisible by remember { mutableStateOf(false) }
+    var lumioIntro by remember { mutableStateOf(com.nuvio.tv.lumio.LumioMode.ENABLED) }
+    var introPaused by remember { mutableStateOf(false) }
     // Lumio : le bouton « Sources » ouvre le choix de la qualité
     var showLumioQuality by remember { mutableStateOf(false) }
     var restoreStreamInfoFocus by remember { mutableStateOf(false) }
@@ -1350,6 +1352,29 @@ fun PlayerScreen(
                 .fillMaxSize()
                 .zIndex(2f)
         )
+
+        // Lumio : animation d'ouverture « L » avant chaque lecture. Si la vidéo démarre pendant l'animation,
+        // elle attend en pause et repart à la fin (on ne rate pas le début).
+        if (lumioIntro) {
+            LaunchedEffect(uiState.isPlaying) {
+                if (uiState.isPlaying && !introPaused) {
+                    introPaused = true
+                    viewModel.onEvent(PlayerEvent.OnPlayPause)
+                    viewModel.hideControls()
+                }
+            }
+            LumioIntro(
+                onDone = {
+                    lumioIntro = false
+                    if (introPaused) {
+                        introPaused = false
+                        viewModel.onEvent(PlayerEvent.OnPlayPause)
+                        viewModel.hideControls()
+                    }
+                },
+                modifier = Modifier.fillMaxSize().zIndex(3f)
+            )
+        }
 
         if (uiState.playbackIssueReportsEnabled &&
             uiState.showLoadingOverlay &&
