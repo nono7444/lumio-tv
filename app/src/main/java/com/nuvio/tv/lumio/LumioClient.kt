@@ -222,6 +222,10 @@ class LumioClient(private val context: Context) {
     /** Sources Live TV du compte (ajoutées sur le téléphone). */
     suspend fun liveSources(): JSONObject = JSONObject(call("GET", "/api/live/sources"))
 
+    /** Programme TV d'une catégorie (« Généralistes », « Sport »…) : en cours, à suivre, images. */
+    suspend fun iptvGuide(group: String): JSONObject =
+        JSONObject(call("GET", "/api/iptv/guide?group=" + java.net.URLEncoder.encode(group, "UTF-8"), readTimeoutMs = 60000))
+
     /** Matchs du jour (scores, chaînes de diffusion reliées à l'IPTV du serveur). */
     suspend fun iptvMatches(): JSONObject = JSONObject(call("GET", "/api/iptv/matches", readTimeoutMs = 60000))
 

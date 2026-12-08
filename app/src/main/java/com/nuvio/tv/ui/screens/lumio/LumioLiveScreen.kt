@@ -155,9 +155,9 @@ fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Live TV", style = MaterialTheme.typography.headlineLarge, color = NuvioTheme.colors.TextPrimary, modifier = Modifier.padding(end = 16.dp))
-            TabPill("📺  Chaînes", tab == 0) { tab = 0 }
-            TabPill("⚽  Matchs", tab == 1) { tab = 1 }
+            Text("TV en direct", style = MaterialTheme.typography.headlineLarge, color = NuvioTheme.colors.TextPrimary, modifier = Modifier.padding(end = 16.dp))
+            TabPill("Chaînes", tab == 0) { tab = 0 }
+            TabPill("Matchs", tab == 1) { tab = 1 }
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             if (tab == 0) LumioChannels(onPlay) else LumioMatchesScreen(onPlay, showTitle = false)
@@ -275,16 +275,6 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
             )
             return@Column
         }
-        // Sources (s'il y en a plusieurs) + recharger
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (list.size > 1) list.forEach { s ->
-                Chip(s.name, s.id == source?.id) {
-                    source = s
-                    prefs.edit().putString("source", s.id).apply()
-                }
-            }
-            Chip("↻ Recharger la liste", false) { reload++ }
-        }
         val all = channels
         if (all == null) {
             Text(error ?: "Chargement des chaînes… (la première fois peut être un peu longue)", color = NuvioTheme.colors.TextSecondary)
@@ -297,9 +287,6 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
             }
             listOfNotNull(FAVORITES.takeIf { favorites.isNotEmpty() }, ALL) + g
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-            items(groups) { g -> Chip(g, g == group) { group = g } }
-        }
         val shown = remember(all, group, favorites) {
             when (group) {
                 // Favoris : toutes les versions de la chaîne (une seule est enregistrée)
@@ -308,53 +295,40 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
                 else -> mergeVariants(all.filter { it.group == group })
             }
         }
-        Text("${shown.size} chaîne${if (shown.size > 1) "s" else ""} · OK pour regarder · appui long : qualité et favoris", color = NuvioTheme.colors.TextTertiary, style = MaterialTheme.typography.labelMedium)
+        // Programme TV (sources du serveur Lumio) et chaîne sélectionnée (affichée en grand en haut)
+        val guide = rememberLiveGuide(client, group, enabled = source?.id?.startsWith("lumio-relay") == true)
+        val now = rememberNow()
+        var focused by remember(group) { mutableStateOf<LiveEntry?>(null) }
+        val hero = focused ?: shown.firstOrNull()
+        LiveHero(hero, hero?.let { guide[guideKey(it.name)] }, now)
+
+        // Catégories, puis les sources (s'il y en a plusieurs) et « Recharger », sur une seule ligne
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+            items(groups) { g -> Chip(g, g == group) { group = g } }
+            if (list.size > 1) items(list) { s ->
+                Chip(s.name, s.id == source?.id) {
+                    source = s
+                    prefs.edit().putString("source", s.id).apply()
+                }
+            }
+            item { Chip("↻ Recharger", false) { reload++ } }
+        }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(6),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 48.dp, top = 4.dp)
+            columns = GridCells.Fixed(4),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+            contentPadding = PaddingValues(bottom = 48.dp, top = 6.dp)
         ) {
             items(shown, key = { it.key }) { e ->
-                val shape = RoundedCornerShape(14.dp)
-                val fav = e.variants.any { it.ch.key in favorites }
-                Card(
+                LiveCard(
+                    entry = e,
+                    guide = guide[guideKey(e.name)],
+                    now = now,
+                    fav = e.variants.any { it.ch.key in favorites },
+                    onFocused = { focused = e },
                     onClick = { play(e.default.ch) },
-                    onLongClick = { menu = e },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 11f),
-                    shape = CardDefaults.shape(shape),
-                    border = CardDefaults.border(focusedBorder = Border(border = androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = shape)),
-                    scale = CardDefaults.scale(focusedScale = 1.06f),
-                    colors = CardDefaults.colors(containerColor = Color(0xFF16171D), focusedContainerColor = Color(0xFF262833))
-                ) {
-                    Column(modifier = Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            if (e.logo != null) {
-                                AsyncImage(model = e.logo, contentDescription = e.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                            } else {
-                                Text(e.name.take(2).uppercase(), color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.headlineSmall)
-                            }
-                        }
-                        Text(
-                            (if (fav) "★ " else "") + e.name,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
-                        // Qualités disponibles (4K · FHD · HD) : la première est celle lancée par OK
-                        if (e.variants.size > 1 || e.variants[0].quality.isNotEmpty()) {
-                            Text(
-                                e.variants.joinToString(" · ") { it.quality.ifEmpty { "STD" } },
-                                color = Color(0x99FFFFFF),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
-                }
+                    onLongClick = { menu = e }
+                )
             }
         }
     }
