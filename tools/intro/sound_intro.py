@@ -1,39 +1,62 @@
-# Son original de l'intro Lumio : deux coups graves (« boum… BOUM ») puis une nappe qui monte pendant la plongée
+# Trois sons originaux pour l'intro Lumio (aucun emprunt mélodique) : A Cinéma, B Profond, C Lumineux
 import numpy as np, wave
-SR = 48000; DUR = 3.2
+from scipy.signal import fftconvolve, butter, sosfilt
+SR = 48000; DUR = 4.0
 t = np.arange(int(SR*DUR))/SR
-out = np.zeros_like(t)
-rng = np.random.default_rng(3)
-def hit(at, f0, f1, amp, decay):
-    tt = np.clip(t-at, 0, None); on = (t >= at)
-    f = f1 + (f0-f1)*np.exp(-tt*18)                      # chute de hauteur rapide (coup de grosse caisse)
+rng = np.random.default_rng(11)
+
+def lp(x, f): return sosfilt(butter(4, f, 'low', fs=SR, output='sos'), x)
+def hp(x, f): return sosfilt(butter(2, f, 'high', fs=SR, output='sos'), x)
+
+def boom(at, f0, f1, amp, decay, click=0.25, body=1.0):
+    tt = np.clip(t-at, 0, None); on = t >= at
+    f = f1 + (f0-f1)*np.exp(-tt*22)
     ph = 2*np.pi*np.cumsum(f)/SR
-    body = np.sin(ph) * np.exp(-tt*decay)
-    click = rng.normal(0,1,len(t)) * np.exp(-tt*90) * 0.25   # attaque
-    sub = np.sin(2*np.pi*f1*0.5*tt) * np.exp(-tt*decay*0.7) * 0.5
-    return (body + click + sub) * amp * on
-out += hit(0.27, 140, 52, 0.55, 5.0)
-out += hit(0.60, 170, 46, 0.85, 3.2)
-# Nappe : accord (ré mineur 9) qui monte en intensité et en brillance, avec un léger battement stéréo
-pad = np.zeros_like(t)
-env = np.clip((t-1.2)/1.4, 0, 1)**2 * np.clip((3.15-t)/0.35, 0, 1)
-for f in (73.4, 110.0, 146.8, 174.6, 220.0, 329.6, 440.0):
-    for det in (-0.6, 0.6):
-        bright = 1 + 2*np.clip((t-1.4)/1.3, 0, 1)
-        pad += (np.sin(2*np.pi*(f+det)*t) + 0.25*np.sin(2*np.pi*2*(f+det)*t)*bright) / f**0.35
-pad = pad/np.abs(pad).max() * 0.45 * env
-# Souffle lumineux (bruit filtré qui s'ouvre) pendant la plongée
-noise = rng.normal(0,1,len(t))
-k = np.exp(-np.arange(200)/40); k /= k.sum()
-air = np.convolve(noise, k, 'same')
-air = (noise - air) * 0.08 * np.clip((t-1.5)/1.1, 0, 1)**2 * np.clip((3.1-t)/0.4, 0, 1)
-L = out + pad + air
-R = out + np.roll(pad, 240) + np.roll(air, 120)
-st = np.stack([L, R], 1)
-st = np.tanh(st*1.2) / np.tanh(1.2)                      # léger écrêtage doux (puissance)
-st *= 0.89 / np.abs(st).max()
-fade = np.clip((DUR - t)/0.08, 0, 1)[:,None]
-st = (st*fade*32767).astype(np.int16)
-with wave.open('intro.wav','wb') as w:
-    w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes(st.tobytes())
+    b = np.sin(ph)*np.exp(-tt*decay)*body
+    sub = np.sin(2*np.pi*f1*0.5*tt)*np.exp(-tt*decay*0.6)*0.6
+    n = lp(rng.normal(0,1,len(t)), 2500)*np.exp(-tt*60)*click
+    return (b+sub+n)*amp*on
+
+def hall(x, secs=2.6, mix=0.35, damp=3000):
+    n = int(SR*secs); k = np.arange(n)/SR
+    ir = rng.normal(0,1,n)*np.exp(-k*(6.9/secs))
+    ir = lp(ir, damp); ir /= np.abs(ir).sum()**0.5*8
+    wet = fftconvolve(x, ir)[:len(x)]
+    return x*(1-mix) + wet*mix*6
+
+def pad(freqs, start, peak, end, bright=2.0, amp=0.45):
+    env = np.clip((t-start)/(peak-start), 0, 1)**2 * np.clip((end-t)/0.35, 0, 1)
+    s = np.zeros_like(t)
+    br = 1 + bright*np.clip((t-start)/(peak-start), 0, 1)
+    for f in freqs:
+        for d in (-0.7, 0.7):
+            s += (np.sin(2*np.pi*(f+d)*t) + 0.3*br*np.sin(2*np.pi*2*(f+d)*t) + 0.12*br*np.sin(2*np.pi*3*(f+d)*t)) / f**0.3
+    return s/np.abs(s).max()*amp*env
+
+def riser(start, end, amp=0.12):
+    env = np.clip((t-start)/(end-start), 0, 1)**3 * (t < end+0.05)
+    n = rng.normal(0,1,len(t))
+    return hp(n, 1500)*env*amp
+
+def bell(at, freqs, amp, decay=2.5):
+    tt = np.clip(t-at, 0, None); on = t >= at
+    s = sum(np.sin(2*np.pi*f*tt)*np.exp(-tt*decay*(1+i*0.4))/(1+i) for i, f in enumerate(freqs))
+    return s*amp*on
+
+def finish(L, R, name):
+    st = np.stack([L, R], 1)
+    st = np.tanh(st*1.3)/np.tanh(1.3)
+    st *= 0.9/np.abs(st).max()
+    st *= (np.clip((DUR-t)/0.7, 0, 1)**1.5)[:, None]   # la résonance s'éteint doucement
+    with wave.open(name, 'wb') as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((st*32767).astype(np.int16).tobytes())
+
+# A — Cinéma : deux coups lourds rapprochés dans une grande salle, montée, dernier coup grave au noir
+dry = boom(0.27, 150, 48, 0.7, 4.0) + boom(0.47, 180, 42, 1.0, 2.6) + boom(2.85, 120, 36, 0.6, 2.2, click=0.12)
+wet = hall(dry, 2.8, 0.4)
+p = pad((65.4, 98.0, 130.8, 196.0, 261.6, 392.0), 1.2, 2.9, 3.15, 2.0, 0.42)
+r = riser(1.6, 2.95)
+finish(wet + p + r, wet + np.roll(p, 300) + np.roll(r, 150), 'son_A_cinema.wav')
+
 print('ok')

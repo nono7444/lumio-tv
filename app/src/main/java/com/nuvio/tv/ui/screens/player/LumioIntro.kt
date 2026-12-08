@@ -1,7 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 // Lumio TV : intro « L » avant chaque lecture (directe ou streaming). C'est une vraie vidéo (res/raw/lumio_intro.mp4,
-// 1080p, ~3 s) calculée hors ligne avec flou de mouvement et halo lumineux : tools/intro/render_intro.py.
+// 1080p, 4 s, son « Cinéma ») calculée hors ligne avec flou de mouvement et halo lumineux : tools/intro/render_intro.py.
 // Pendant l'intro, la vidéo du film se charge derrière ; sautée si les animations sont coupées sur la box.
 
 import android.net.Uri
