@@ -1,8 +1,8 @@
 package com.nuvio.tv.ui.screens.lumio
 
 // Lumio : plateformes (Netflix, Disney+, Prime Video, Apple TV+, Max, Canal+), comme sur le téléphone.
-// En haut les logos (vignettes noires en verre, logos en blanc, façon Apple TV) ; en dessous, pour la plateforme
-// choisie, ses sorties mélangées (déjà sur ton serveur ou à demander), par date de sortie, la plus récente ou la plus ancienne d'abord.
+// Page d'une plateforme : en-tête aux couleurs de la marque (icône, nom, compte, tri), petites icônes pour changer
+// de plateforme, puis deux rangées : « Sur ton serveur » (prêt à regarder) et « À demander », par date de sortie.
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +33,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -91,11 +95,13 @@ fun LumioPlatformsScreen(
 ) {
     val context = LocalContext.current
     val client = remember { LumioClient.get(context) }
-    var platforms by remember { mutableStateOf<List<LumioPlatform>?>(null) }
+    var platforms by remember { mutableStateOf<List<LumioPlatform>?>(platformsCache) }
     var selected by remember { mutableStateOf(initialId) }
     var sort by remember { mutableStateOf("desc") }
     var shown by remember { mutableStateOf<List<LumioPlatformTitle>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    val firstPoster = remember { FocusRequester() }
+    var focusedOnce by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         runCatching { client.platforms() }
@@ -103,7 +109,7 @@ fun LumioPlatformsScreen(
                 val arr = json.optJSONArray("platforms")
                 platforms = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
                     arr!!.optJSONObject(i)?.toLumioPlatform()
-                }
+                }.also { platformsCache = it }
                 if (selected == null) selected = platforms?.firstOrNull()?.id
             }
             .onFailure { error = it.message ?: "Serveur Lumio injoignable" }
@@ -113,7 +119,6 @@ fun LumioPlatformsScreen(
         shown = null
         runCatching { client.platformPage(id, sort) }
             .onSuccess {
-                // Tout mélangé par date de sortie (ancien serveur : on fusionne ici)
                 shown = if (it.has("items")) it.titles("items") else {
                     val latest = it.titles("latest")
                     val keys = latest.map { x -> "${x.type}:${x.tmdbId}" }.toSet()
@@ -124,108 +129,247 @@ fun LumioPlatformsScreen(
             }
             .onFailure { error = it.message ?: "Plateforme indisponible" }
     }
+    // À l'ouverture : focus sur la première affiche (le choix utile), une seule fois
+    LaunchedEffect(shown) {
+        if (!focusedOnce && !shown.isNullOrEmpty()) {
+            kotlinx.coroutines.delay(120)
+            runCatching { firstPoster.requestFocus() }
+            focusedOnce = true
+        }
+    }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        if (showBuiltInHeader) item {
-            Text("Plateformes", style = MaterialTheme.typography.headlineLarge, color = NuvioTheme.colors.TextPrimary)
+    val pf = platforms?.firstOrNull { it.id == selected }
+    val tint = brandColor(pf?.color)
+    val list = shown
+    val onServer = list?.filter { it.available }.orEmpty()
+    val toRequest = list?.filter { !it.available }.orEmpty()
+    val heroArt = list?.firstOrNull { it.poster != null }?.poster
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF07080A))) {
+        // Fond : couleur de la marque qui s'efface + affiche de la sortie la plus récente, très atténuée, à droite
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(360.dp)
+                .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.38f), tint.copy(alpha = 0.10f), Color.Transparent)))
+        )
+        if (heroArt != null) {
+            AsyncImage(
+                model = heroArt,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.22f,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .width(520.dp)
+                    .height(360.dp)
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .width(520.dp)
+                    .height(360.dp)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF07080A), Color.Transparent)))
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .width(520.dp)
+                    .height(360.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF07080A))))
+            )
         }
-        // Logos des plateformes : verre noir, logo en blanc
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                items(platforms ?: emptyList(), key = { it.id }) { pf ->
-                    val on = pf.id == selected
-                    LumioPlatformTile(pf, on) { selected = pf.id }
-                }
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf("desc" to "Plus récents", "asc" to "Plus anciens").forEach { (key, label) ->
-                    val on = key == sort
-                    Button(
-                        onClick = { sort = key },
-                        colors = ButtonDefaults.colors(
-                            containerColor = if (on) Color.White else Color(0x22FFFFFF),
-                            contentColor = if (on) Color.Black else Color.White,
-                            focusedContainerColor = Color.White,
-                            focusedContentColor = Color.Black
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 36.dp, bottom = 56.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp)
+        ) {
+            // En-tête : icône, nom, compte ; tri à droite
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    if (pf != null) LumioPlatformIcon(pf, 76)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            pf?.name ?: "Plateformes",
+                            color = Color.White,
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    ) { Text(label, fontWeight = FontWeight.SemiBold) }
+                        Text(
+                            when {
+                                list == null -> "Chargement…"
+                                else -> "${onServer.size} sur ton serveur · ${toRequest.size} à demander"
+                            },
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 18.sp
+                        )
+                    }
+                    SortToggle(sort) { sort = it }
                 }
             }
-        }
-        error?.let { e -> item { Text(e, color = NuvioTheme.colors.TextSecondary) } }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SectionTitle(if (sort == "desc") "Dernières sorties" else "Plus anciennes sorties")
-                shown?.let { l ->
-                    val missing = l.count { !it.available }
-                    Text("${l.size - missing} sur ton serveur · $missing à demander", color = NuvioTheme.colors.TextSecondary, fontSize = 14.sp)
+            // Changer de plateforme : petites icônes, la plateforme ouverte est entourée
+            item {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp)
+                ) {
+                    items(platforms ?: emptyList(), key = { it.id }) { p ->
+                        PlatformSwitch(p, on = p.id == selected) { selected = p.id }
+                    }
                 }
             }
-        }
-        val list = shown
-        when {
-            list == null -> item { Text("Chargement…", color = NuvioTheme.colors.TextSecondary) }
-            list.isEmpty() -> item { Text("Rien pour cette plateforme pour l'instant.", color = NuvioTheme.colors.TextSecondary) }
-            // Grille : 7 affiches par ligne
-            else -> items(list.chunked(7)) { row -> PosterGridRow(row, onOpen) }
+            error?.let { e -> item { Text(e, color = NuvioTheme.colors.TextSecondary, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 48.dp)) } }
+            when {
+                list == null -> item {
+                    Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
+                        LumioGoogleSpinner(size = 56.dp, stroke = 5.dp)
+                    }
+                }
+                list.isEmpty() -> item {
+                    Text("Rien pour cette plateforme pour l'instant.", color = NuvioTheme.colors.TextSecondary, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 48.dp))
+                }
+                else -> {
+                    if (onServer.isNotEmpty()) item {
+                        PosterShelf("Sur ton serveur", "Prêt à regarder", onServer, onOpen, if (onServer.isNotEmpty()) firstPoster else null)
+                    }
+                    if (toRequest.isNotEmpty()) item {
+                        PosterShelf(
+                            "À demander",
+                            if (sort == "desc") "Les dernières sorties" else "Les plus anciennes",
+                            toRequest,
+                            onOpen,
+                            if (onServer.isEmpty()) firstPoster else null
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
+/** Tri : « Récents » / « Anciens », deux pastilles collées. */
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SectionTitle(text: String) {
-    Text(text, color = NuvioTheme.colors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+private fun SortToggle(sort: String, onChange: (String) -> Unit) {
+    Row(
+        Modifier
+            .background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(50))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        listOf("desc" to "Récents", "asc" to "Anciens").forEach { (key, label) ->
+            val on = key == sort
+            Button(
+                onClick = { onChange(key) },
+                shape = ButtonDefaults.shape(RoundedCornerShape(50)),
+                scale = ButtonDefaults.scale(focusedScale = 1.05f),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                colors = ButtonDefaults.colors(
+                    containerColor = if (on) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+                    contentColor = Color.White,
+                    focusedContainerColor = Color.White,
+                    focusedContentColor = Color.Black
+                )
+            ) { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
+        }
+    }
+}
+
+/** Petite icône pour passer d'une plateforme à l'autre. */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun PlatformSwitch(pf: LumioPlatform, on: Boolean, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = CardDefaults.shape(RoundedCornerShape(18.dp)),
+        colors = CardDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
+        border = CardDefaults.border(
+            border = if (on) androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White.copy(alpha = 0.55f)), shape = RoundedCornerShape(18.dp))
+            else androidx.tv.material3.Border.None,
+            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(18.dp))
+        ),
+        scale = CardDefaults.scale(focusedScale = 1.08f),
+        modifier = Modifier.width(64.dp).height(64.dp)
+    ) {
+        Box(Modifier.fillMaxSize().padding(4.dp).graphicsLayer { alpha = if (on) 1f else 0.6f }) {
+            LumioPlatformIcon(pf, 56)
+        }
+    }
+}
+
+/** Rangée d'affiches avec un titre et un sous-titre. */
+@Composable
+private fun PosterShelf(
+    title: String,
+    subtitle: String,
+    titles: List<LumioPlatformTitle>,
+    onOpen: (String, Int) -> Unit,
+    firstFocus: FocusRequester?
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(horizontal = 48.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("$subtitle · ${titles.size}", color = Color.White.copy(alpha = 0.55f), fontSize = 16.sp, modifier = Modifier.padding(bottom = 3.dp))
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp)
+        ) {
+            items(titles.size, key = { i -> "${titles[i].type}:${titles[i].tmdbId}" }) { i ->
+                PosterCard(titles[i], onOpen, if (i == 0) firstFocus else null)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun PosterGridRow(row: List<LumioPlatformTitle>, onOpen: (String, Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-        row.forEach { t ->
-            Column(modifier = Modifier.width(140.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Card(
-                    onClick = { onOpen(t.type, t.tmdbId) },
-                    shape = CardDefaults.shape(RoundedCornerShape(12.dp)),
-                    modifier = Modifier.fillMaxWidth().height(210.dp)
-                ) {
-                    Box(Modifier.fillMaxSize().background(Color(0xFF1C1C1E))) {
-                        if (t.poster != null) {
-                            AsyncImage(model = t.poster, contentDescription = t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        } else {
-                            Text(t.title, color = Color.White, modifier = Modifier.align(Alignment.Center).padding(8.dp))
-                        }
-                        // Pastille seulement sur ce qui est déjà sur le serveur (moins de bruit sur les affiches)
-                        if (t.available) Text(
-                            "✓ Dispo",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(6.dp)
-                                .background(
-                                    Color(0xEB1EA05A),
-                                    RoundedCornerShape(50)
-                                )
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
+private fun PosterCard(t: LumioPlatformTitle, onOpen: (String, Int) -> Unit, focus: FocusRequester?) {
+    var focused by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.width(150.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Card(
+            onClick = { onOpen(t.type, t.tmdbId) },
+            shape = CardDefaults.shape(RoundedCornerShape(14.dp)),
+            border = CardDefaults.border(
+                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(14.dp))
+            ),
+            scale = CardDefaults.scale(focusedScale = 1.06f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(225.dp)
+                .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                .onFocusChanged { focused = it.hasFocus }
+        ) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF1C1C1E))) {
+                if (t.poster != null) {
+                    AsyncImage(model = t.poster, contentDescription = t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text(t.title, color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).padding(10.dp))
                 }
-                Text(t.title, color = NuvioTheme.colors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(
-                    listOfNotNull(if (t.type == "tv") "Série" else "Film", t.year).joinToString(" · "),
-                    color = NuvioTheme.colors.TextSecondary,
-                    maxLines = 1,
-                    fontSize = 12.sp
-                )
             }
         }
+        // Titre lisible seulement pour l'affiche choisie (moins de texte à l'écran), année et type en dessous
+        Text(
+            t.title,
+            color = if (focused) Color.White else Color.White.copy(alpha = 0.75f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            fontSize = 16.sp
+        )
+        Text(
+            listOfNotNull(if (t.type == "tv") "Série" else "Film", t.year).joinToString(" · "),
+            color = Color.White.copy(alpha = 0.5f),
+            maxLines = 1,
+            fontSize = 14.sp
+        )
     }
 }
 
