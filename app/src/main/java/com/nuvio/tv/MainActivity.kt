@@ -926,6 +926,18 @@ open class MainActivity : ComponentActivity() {
                         ambientIdleController.onInteraction()
                     }
 
+                    // Lumio : micro de la télécommande → écran de recherche (pas pendant une lecture)
+                    val lumioVoiceRequest = com.nuvio.tv.lumio.LumioVoice.request
+                    LaunchedEffect(lumioVoiceRequest) {
+                        if (lumioVoiceRequest <= com.nuvio.tv.lumio.LumioVoice.handled) return@LaunchedEffect
+                        val route = navController.currentBackStackEntry?.destination?.route.orEmpty()
+                        when {
+                            route.startsWith("player") -> com.nuvio.tv.lumio.LumioVoice.handled = lumioVoiceRequest
+                            route == Screen.Search.route -> Unit // l'écran de recherche lance l'écoute lui-même
+                            else -> navController.navigate(Screen.Search.route) { launchSingleTop = true }
+                        }
+                    }
+
                     // Auto-play next episode for EXTERNAL players: the tracker resolves the
                     // next episode and we navigate into the same Screen.Stream auto-play route
                     // the internal onPlaybackEnded path uses. Collected from the root composable
@@ -1432,6 +1444,11 @@ open class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (ambientIdleController.consumeKeyEvent(event)) return true
+        // Lumio : touche « recherche » / micro de la télécommande → recherche à la voix
+        if (com.nuvio.tv.lumio.LumioMode.ENABLED && event.keyCode == KeyEvent.KEYCODE_SEARCH) {
+            if (event.action == KeyEvent.ACTION_UP) com.nuvio.tv.lumio.LumioVoice.ask()
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (longPressBackHeld.value) {
                 if (event.action == KeyEvent.ACTION_UP) longPressBackHeld.value = false

@@ -307,6 +307,15 @@ fun SearchScreen(
             }
         }
     }
+    // Lumio : appui sur le micro de la télécommande → l'écoute démarre dès l'ouverture de la recherche
+    val lumioVoiceRequest = com.nuvio.tv.lumio.LumioVoice.request
+    LaunchedEffect(lumioVoiceRequest) {
+        if (lumioVoiceRequest > com.nuvio.tv.lumio.LumioVoice.handled) {
+            com.nuvio.tv.lumio.LumioVoice.handled = lumioVoiceRequest
+            kotlinx.coroutines.delay(400)
+            launchVoiceSearch()
+        }
+    }
 
     val posterCardStyle = remember(uiState.posterCardCornerRadiusDp) {
         PosterCardStyle(

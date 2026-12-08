@@ -670,6 +670,10 @@ fun PlayerScreen(
             .focusRequester(containerFocusRequester)
             .focusable(enabled = uiState.error == null)
             .onPreviewKeyEvent { keyEvent ->
+                // Lumio : une touche de la télécommande = quelqu'un regarde → « Tu es toujours là ? » repart de zéro
+                if (com.nuvio.tv.lumio.LumioMode.ENABLED && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    viewModel.lumioRemoteActivity()
+                }
                 // Consume the confirm KEY_UP that opened the subtitle timing dialog before
                 // the newly focused "Sync" button can treat it as a second click. Preview
                 // is required: after open, focus moves into the dialog so onKeyEvent on
@@ -911,7 +915,12 @@ fun PlayerScreen(
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_UP -> {
-                                if (!uiState.showControls) {
+                                if (!uiState.showControls && com.nuvio.tv.lumio.LumioMode.ENABLED &&
+                                    !uiState.isLive && !skipButtonActuallyVisible && uiState.postPlayMode == null
+                                ) {
+                                    // Lumio : haut = sous-titres et langue, sans passer par les commandes
+                                    viewModel.onEvent(PlayerEvent.OnShowSubtitleOverlay)
+                                } else if (!uiState.showControls) {
                                     viewModel.onEvent(PlayerEvent.OnToggleControls)
                                 } else {
                                     try {
@@ -936,7 +945,14 @@ fun PlayerScreen(
                                 true
                             }
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (!uiState.showControls) {
+                            if (!uiState.showControls && com.nuvio.tv.lumio.LumioMode.ENABLED &&
+                                !uiState.isLive && uiState.currentSeason != null && uiState.currentEpisode != null &&
+                                uiState.postPlayMode == null
+                            ) {
+                                // Lumio : bas = liste des épisodes (série)
+                                viewModel.onEvent(PlayerEvent.OnShowEpisodesPanel)
+                                true
+                            } else if (!uiState.showControls) {
                                 viewModel.onEvent(PlayerEvent.OnToggleControls)
                                 true
                             } else {

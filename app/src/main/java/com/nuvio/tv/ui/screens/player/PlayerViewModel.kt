@@ -296,6 +296,11 @@ class PlayerViewModel @Inject constructor(
         controller.onEvent(event)
     }
 
+    /** Lumio : quelqu'un a touché la télécommande → le compteur « Tu es toujours là ? » repart de zéro. */
+    fun lumioRemoteActivity() {
+        controller.consecutiveAutoPlayCount = 0
+    }
+
     fun playerMediaInfo(): PlayerMediaInfo = controller.playerMediaInfo()
 
     fun playerStreamFilename(): String? = controller.currentFilename

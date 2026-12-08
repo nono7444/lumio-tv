@@ -2043,8 +2043,8 @@
     <string name="player_post_play_trailer">Bande-annonce</string>
     <string name="next_episode_unaired">Non diffusé</string>
     <string name="next_episode_not_aired_yet">L’épisode suivant n’a pas encore été diffusé</string>
-    <string name="still_watching_title">Vous regardez toujours&#160;?</string>
-    <string name="still_watching_continue">Regarder</string>
+    <string name="still_watching_title">Tu es toujours là&#160;?</string>
+    <string name="still_watching_continue">Continuer</string>
     <string name="still_watching_exit">Quitter</string>
     <string name="still_watching_countdown">Arrêt dans %1$d</string>
     <string name="still_watching_setting_title">Vous regardez toujours&#160;?</string>

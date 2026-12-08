@@ -84,7 +84,12 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
     val context = LocalContext.current
     val client = remember { LumioClient.get(context) }
     val scope = rememberCoroutineScope()
-    var quality by remember(req) { mutableStateOf<Int?>(null) }
+    // Dernière qualité choisie, retenue : la fenêtre passe directement aux sources (sauf si « Lire » depuis le serveur est possible)
+    val prefs = remember { context.getSharedPreferences("lumio_stream_picker", android.content.Context.MODE_PRIVATE) }
+    var quality by remember(req) {
+        mutableStateOf<Int?>(if (req.onServer == null) prefs.getInt("quality", 0).takeIf { it == 1080 || it == 2160 } else null)
+    }
+    val pickQuality: (Int) -> Unit = { q -> prefs.edit().putInt("quality", q).apply(); quality = q }
     var sources by remember(req) { mutableStateOf<List<LumioStreamSource>?>(null) }
     var error by remember(req) { mutableStateOf<String?>(null) }
     var opening by remember(req) { mutableStateOf<String?>(null) }
@@ -121,11 +126,11 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
                         if (server != null) {
                             // Déjà sur le serveur : « Lire » en premier (Jellyfin, qualité d'origine)
                             QualityTile("Lire", "sur le serveur", Modifier.weight(1f).focusRequester(first)) { close(); server() }
-                            QualityTile("1080p", "streaming", Modifier.weight(1f)) { quality = 1080 }
+                            QualityTile("1080p", "streaming", Modifier.weight(1f)) { pickQuality(1080) }
                         } else {
-                            QualityTile("1080p", "rapide", Modifier.weight(1f).focusRequester(first)) { quality = 1080 }
+                            QualityTile("1080p", "rapide", Modifier.weight(1f).focusRequester(first)) { pickQuality(1080) }
                         }
-                        QualityTile("4K", "plus lourd", Modifier.weight(1f)) { quality = 2160 }
+                        QualityTile("4K", "plus lourd", Modifier.weight(1f)) { pickQuality(2160) }
                     }
                 } else {
                     // Étape 2 : les sources
@@ -157,6 +162,8 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
                                         }
                                     }
                                 }
+                                // La qualité est retenue : on peut en changer ici
+                                item(key = "autre-qualite") { PickerButton("Autre qualité") { quality = null; sources = null; error = null } }
                             }
                         }
                     }
