@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -88,6 +89,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -1139,12 +1141,28 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val rootRoutes = remember(discoverLocation) {
+                    // Lumio : onglet Twitch pour le compte admin seulement
+                    var lumioAdmin by remember { mutableStateOf(false) }
+                    LaunchedEffect(activeProfileId) {
+                        if (!com.nuvio.tv.lumio.LumioMode.ENABLED) return@LaunchedEffect
+                        lumioAdmin = false
+                        // Le compte Jellyfin du profil peut mettre quelques secondes à être prêt au lancement
+                        repeat(6) {
+                            val me = runCatching { com.nuvio.tv.lumio.LumioClient.get(this@MainActivity).me() }.getOrNull()
+                            if (me != null) {
+                                lumioAdmin = me.admin
+                                return@LaunchedEffect
+                            }
+                            kotlinx.coroutines.delay(10_000)
+                        }
+                    }
+                    val rootRoutes = remember(discoverLocation, lumioAdmin) {
                         buildSet {
                             add(Screen.Home.route)
                             add(Screen.Search.route)
                             add(Screen.Library.route)
                             add(Screen.LumioLive.route)
+                            if (lumioAdmin) add(Screen.LumioTwitch.route)
                             add(Screen.LumioWatchlist.route)
                             add(Screen.LumioCalendar.route)
                             add(Screen.Settings.route)
@@ -1165,7 +1183,8 @@ open class MainActivity : ComponentActivity() {
                         strNavSearch,
                         strNavLibrary,
                         strNavSettings,
-                        discoverLocation
+                        discoverLocation,
+                        lumioAdmin
                     ) {
                         buildList {
                             add(
@@ -1206,6 +1225,16 @@ open class MainActivity : ComponentActivity() {
                                     icon = Icons.Default.LiveTv
                                 )
                             )
+                            // Lumio : Twitch (admin) — lives et rediffusions des chaînes suivies
+                            if (lumioAdmin) {
+                                add(
+                                    DrawerItem(
+                                        route = Screen.LumioTwitch.route,
+                                        label = "Twitch",
+                                        icon = Icons.Default.OndemandVideo
+                                    )
+                                )
+                            }
                             // Lumio : liste « À voir » (la même que sur le téléphone)
                             add(
                                 DrawerItem(
@@ -2169,6 +2198,19 @@ private fun ModernSidebarScaffold(
                     if (shouldApplySidebarHaze) Modifier.hazeSource(state = sidebarHazeState)
                     else Modifier
                 )
+                // Lumio : menu ouvert → le contenu se floute progressivement, au rythme de l'ouverture (Android 12+)
+                .graphicsLayer {
+                    val p = sidebarExpandProgress
+                    renderEffect = if (com.nuvio.tv.lumio.LumioMode.ENABLED && p > 0.02f &&
+                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                    ) {
+                        android.graphics.RenderEffect
+                            .createBlurEffect(28f * p, 28f * p, android.graphics.Shader.TileMode.CLAMP)
+                            .asComposeRenderEffect()
+                    } else {
+                        null
+                    }
+                }
                 .onPreviewKeyEvent { keyEvent ->
                     // Long-press Back on a root route directly opens the sidebar,
                     // bypassing the "scroll row to start" BackHandler in home content.
@@ -2248,6 +2290,21 @@ private fun ModernSidebarScaffold(
             }
         }
 
+        // Lumio : voile qui s'assombrit avec l'ouverture du menu (plus foncé près du menu), sur toutes les box
+        if (com.nuvio.tv.lumio.LumioMode.ENABLED && showSidebar && sidebarShowExpandedPanel) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = sidebarExpandProgress }
+                    .background(
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            0f to Color.Black.copy(alpha = 0.72f),
+                            0.45f to Color.Black.copy(alpha = 0.45f),
+                            1f to Color.Black.copy(alpha = 0.3f)
+                        )
+                    )
+            )
+        }
         if (showSidebar && (sidebarVisible || sidebarShowExpandedPanel)) {
             val panelShape = RoundedCornerShape(sidebarTokens.panelRadius)
             val showExpandedPanel = isSidebarExpanded || sidebarShowExpandedPanel

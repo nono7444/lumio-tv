@@ -157,6 +157,7 @@ sealed class Screen(val route: String) {
     data object Plugins : Screen("plugins")
     data object LumioRequests : Screen("lumio_requests")
     data object LumioLive : Screen("lumio_live")
+    data object LumioTwitch : Screen("lumio_twitch")
     data object LumioMatches : Screen("lumio_matches")
     data object LumioWatchlist : Screen("lumio_watchlist")
     data object LumioCalendar : Screen("lumio_calendar")

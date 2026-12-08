@@ -222,6 +222,28 @@ class LumioClient(private val context: Context) {
     /** Sources Live TV du compte (ajoutées sur le téléphone). */
     suspend fun liveSources(): JSONObject = JSONObject(call("GET", "/api/live/sources"))
 
+    /** Twitch (admin) : chaînes suivies, avec leur live éventuel et leurs rediffusions. */
+    suspend fun twitchChannels(): JSONObject = JSONObject(call("GET", "/api/twitch/channels", readTimeoutMs = 60000))
+
+    /** Twitch (admin) : rediffusions enregistrées sur le serveur (adresse complète de lecture). */
+    suspend fun twitchSaved(): List<Pair<JSONObject, String>> {
+        val base = serverAddress()?.trimEnd('/') ?: return emptyList()
+        val arr = JSONObject(call("GET", "/api/twitch/saved")).optJSONArray("saved") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val url = o.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            o to (if (url.startsWith("http")) url else base + url)
+        }
+    }
+
+    /** Twitch (admin) : adresse du live d'une chaîne (relais sans pub si possible). */
+    suspend fun twitchLiveUrl(login: String): String =
+        JSONObject(call("GET", "/api/twitch/live/" + java.net.URLEncoder.encode(login, "UTF-8") + "/play", readTimeoutMs = 30000)).getString("url")
+
+    /** Twitch (admin) : adresse d'une rediffusion. */
+    suspend fun twitchVodUrl(id: String): String =
+        JSONObject(call("GET", "/api/twitch/vod/" + java.net.URLEncoder.encode(id, "UTF-8") + "/play", readTimeoutMs = 30000)).getString("url")
+
     /** Programme TV d'une catégorie (« Généralistes », « Sport »…) : en cours, à suivre, images. */
     suspend fun iptvGuide(group: String): JSONObject =
         JSONObject(call("GET", "/api/iptv/guide?group=" + java.net.URLEncoder.encode(group, "UTF-8"), readTimeoutMs = 60000))

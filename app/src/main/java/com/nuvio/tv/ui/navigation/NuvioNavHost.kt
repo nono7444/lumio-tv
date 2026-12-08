@@ -1259,6 +1259,21 @@ private fun PlaybackNavHost(
             )
         }
 
+        // Lumio : Twitch (admin) — lives des chaînes suivies et rediffusions
+        composable(Screen.LumioTwitch.route) {
+            com.nuvio.tv.ui.screens.lumio.LumioTwitchScreen(
+                onPlay = { url, title ->
+                    navController.navigate(
+                        Screen.Player.createRoute(
+                            streamUrl = url,
+                            title = title,
+                            streamName = "Twitch"
+                        )
+                    )
+                }
+            )
+        }
+
         // Lumio : matchs du jour (tous les sports), avec les chaînes de l'IPTV du serveur
         composable(Screen.LumioMatches.route) {
             com.nuvio.tv.ui.screens.lumio.LumioMatchesScreen(
