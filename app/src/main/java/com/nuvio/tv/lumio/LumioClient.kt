@@ -286,6 +286,21 @@ class LumioClient(private val context: Context) {
     }
 
     /** Recherche TMDB faite par le serveur Lumio (la clé reste sur le serveur). */
+    /** « Regarder sur la TV » : lecture envoyée par le téléphone du même compte (null s'il n'y en a pas). */
+    suspend fun castPoll(): LumioCast? = runCatching {
+        JSONObject(call("GET", "/api/cast", readTimeoutMs = 8000)).optJSONObject("cast")?.let { c ->
+            LumioCast(
+                itemId = c.optString("itemId"),
+                seriesId = c.optString("seriesId").ifBlank { null },
+                episode = c.optString("type") == "episode",
+                title = c.optString("title"),
+                season = c.optInt("season").takeIf { it > 0 },
+                episodeNumber = c.optInt("episode").takeIf { it > 0 },
+                fromStart = c.optBoolean("fromStart")
+            ).takeIf { it.itemId.isNotBlank() }
+        }
+    }.getOrNull()
+
     /** Plateformes (Netflix, Disney+…) : logos. */
     suspend fun platforms(): JSONObject = JSONObject(call("GET", "/api/platforms"))
 
@@ -659,3 +674,14 @@ private fun JSONObject.toDownload(): LumioDownload = LumioDownload(
 data class LumioRadarItem(val id: String, val type: String, val tmdbId: Int?, val name: String, val poster: String?, val releaseInfo: String?, val description: String?)
 data class LumioRadarSection(val id: String, val name: String, val status: String, val items: List<LumioRadarItem>)
 data class LumioRadar(val sections: List<LumioRadarSection>, val error: String?)
+
+/** Lecture envoyée par le téléphone (« Regarder sur la TV »). */
+data class LumioCast(
+    val itemId: String,
+    val seriesId: String?,
+    val episode: Boolean,
+    val title: String,
+    val season: Int?,
+    val episodeNumber: Int?,
+    val fromStart: Boolean
+)

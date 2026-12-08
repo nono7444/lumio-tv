@@ -75,6 +75,20 @@ class LumioResumeSync @Inject constructor(
         }
     }
 
+    /**
+     * « Regarder sur la TV » : relit tout de suite la position Jellyfin d'un titre envoyé par le téléphone,
+     * pour que la lecture reprenne à la bonne minute. Renvoie la référence du titre (srv1:…) ou null.
+     */
+    suspend fun importForCast(itemId: String): ServerItemRef? {
+        val connection = repository.enabledConnections().firstOrNull { it.providerId == "jellyfin" }
+            ?: repository.enabledConnections().firstOrNull()
+            ?: return null
+        val ref = ServerItemRef(connection.id, itemId)
+        runCatching { catalog.details(ref) }
+        delay(600) // la position est recopiée dans « Reprendre » juste après
+        return ref
+    }
+
     /** Peut aussi être appelé à l'ouverture de l'accueil. */
     fun syncNow() {
         if (LumioMode.ENABLED) scope.launch { syncOnce() }

@@ -340,6 +340,9 @@ open class MainActivity : ComponentActivity() {
     lateinit var serverRepository: com.nuvio.tv.data.mediaserver.ServerRepository
 
     @Inject
+    lateinit var lumioResumeSync: com.nuvio.tv.lumio.LumioResumeSync
+
+    @Inject
     lateinit var partyRepository: PartyRepository
 
     private val pendingDeepLinkUrl = MutableStateFlow<String?>(null)
@@ -924,6 +927,37 @@ open class MainActivity : ComponentActivity() {
                     LaunchedEffect(actualRoute) {
                         optimisticRoute = null
                         ambientIdleController.onInteraction()
+                    }
+
+                    // Lumio : « Regarder sur la TV » — le téléphone envoie un titre au serveur Lumio, la TV le lance
+                    // (vérifié toutes les 4 s tant que l'appli est au premier plan)
+                    LaunchedEffect(navController) {
+                        if (!com.nuvio.tv.lumio.LumioMode.ENABLED) return@LaunchedEffect
+                        val client = com.nuvio.tv.lumio.LumioClient.get(this@MainActivity)
+                        while (true) {
+                            kotlinx.coroutines.delay(4_000)
+                            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) continue
+                            val cast = client.castPoll() ?: continue
+                            val ref = lumioResumeSync.importForCast(cast.seriesId ?: cast.itemId) ?: continue
+                            val videoRef = if (cast.seriesId != null) ref.copy(itemId = cast.itemId) else ref
+                            if (navController.currentBackStackEntry?.destination?.route.orEmpty().startsWith("player")) {
+                                navController.popBackStack()
+                            }
+                            navController.navigate(
+                                Screen.Stream.createRoute(
+                                    videoId = videoRef.encode(),
+                                    contentType = if (cast.episode) "series" else "movie",
+                                    title = cast.title,
+                                    season = cast.season,
+                                    episode = cast.episodeNumber,
+                                    contentId = ref.encode(),
+                                    contentName = cast.title,
+                                    returnToDetailOnBack = cast.episode,
+                                    returnToHomeOnBack = true,
+                                    startFromBeginning = cast.fromStart
+                                )
+                            )
+                        }
                     }
 
                     // Lumio : micro de la télécommande → écran de recherche (pas pendant une lecture)
