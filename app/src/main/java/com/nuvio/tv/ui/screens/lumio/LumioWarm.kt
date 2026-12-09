@@ -63,7 +63,9 @@ fun rememberLumioWarm(onPlay: (LiveChannel) -> Unit): LumioWarmState {
     val ch0 = state.warming
     LaunchedEffect(ch0) {
         val ch = ch0 ?: return@LaunchedEffect
-        val base = ch.url.removeSuffix(".ts")
+        // À la maison : lien local du serveur (pas d'aller-retour par internet)
+        val url = withContext(Dispatchers.IO) { com.nuvio.tv.lumio.LumioLan.rewrite(ch.url) }
+        val base = url.removeSuffix(".ts")
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 fun get(u: String): Pair<Int, String> {
@@ -89,7 +91,7 @@ fun rememberLumioWarm(onPlay: (LiveChannel) -> Unit): LumioWarmState {
             }
         }
         if (state.warming !== ch) return@LaunchedEffect
-        result.onSuccess { state.warming = null; state.open(ch) }
+        result.onSuccess { state.warming = null; state.open(if (url != ch.url) ch.copy(url = url) else ch) }
             .onFailure { state.error = it.message ?: "Chaîne indisponible" }
     }
     BackHandler(enabled = state.warming != null) { state.warming = null }
