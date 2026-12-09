@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
@@ -82,6 +83,7 @@ import org.json.JSONObject
 private enum class Tab(val label: String, val icon: ImageVector, val admin: Boolean) {
     PERF("Performance", Icons.Rounded.Speed, true),
     DEMANDES("Demandes", Icons.Rounded.Inbox, true),
+    PROPOSALS("Propositions", Icons.Rounded.AutoAwesome, true),
     SEED("Seed", Icons.Rounded.Upload, true),
     QBIT("qBittorrent", Icons.Rounded.SwapVert, true),
     DISKS("Disques", Icons.Rounded.Storage, true),
@@ -124,7 +126,11 @@ private fun <T> rememberPoll(tick: Int, everyMs: Long, load: suspend () -> T): P
 }
 
 @Composable
-fun LumioSettingsScreen(onNavigateToCatalogOrder: () -> Unit, onNavigateToAddons: () -> Unit) {
+fun LumioSettingsScreen(
+    onNavigateToCatalogOrder: () -> Unit,
+    onNavigateToAddons: () -> Unit,
+    onOpenMedia: (type: String, tmdbId: Int) -> Unit = { _, _ -> },
+) {
     val context = LocalContext.current
     val client = remember { LumioClient.get(context) }
     var admin by remember { mutableStateOf<Boolean?>(null) }
@@ -145,6 +151,7 @@ fun LumioSettingsScreen(onNavigateToCatalogOrder: () -> Unit, onNavigateToAddons
             when (tab) {
                 Tab.PERF -> PerfPane(client)
                 Tab.DEMANDES -> DemandesPane(client)
+                Tab.PROPOSALS -> ProposalsPane(client, onOpenMedia)
                 Tab.SEED -> SeedPane(client)
                 Tab.QBIT -> QbitPane(client)
                 Tab.DISKS -> DisksPane(client)
@@ -355,6 +362,112 @@ private fun DemandesPane(client: LumioClient) {
             LumioOption("Valider", detail = "Lumio Auto cherche et télécharge le titre", icon = Icons.Rounded.CheckCircle,
                 modifier = Modifier.focusRequester(first)) { act("/api/requests/${r.optString("id")}/approve", "Demande validée") }
             LumioOption("Refuser", icon = Icons.Rounded.Close) { act("/api/requests/${r.optString("id")}/decline", "Demande refusée") }
+        }
+    }
+}
+
+// ——— Propositions : dernières sorties Netflix, Disney+… pas encore sur le serveur ———
+@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ProposalsPane(client: LumioClient, onOpen: (String, Int) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    val (data, error) = rememberPoll(tick, 15 * 60_000L) { client.getJson("/api/proposals", readTimeoutMs = 90000) }
+    var gone by remember { mutableStateOf(setOf<String>()) }
+    var kind by remember { mutableStateOf("all") }
+    var open by remember { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(data) { if (data != null) runCatching { client.sendJson("POST", "/api/proposals/seen") } }
+    val all = data?.optJSONArray("items").objs()
+    val list = all.filter { x ->
+        "${x.optString("type")}:${x.optInt("tmdbId")}" !in gone && (kind == "all" || x.optString("type") == kind)
+    }
+    val newCount = data?.optInt("newCount") ?: 0
+    Pane(
+        "Propositions",
+        if (data == null) null else "${list.size} sorties Netflix, Disney+… pas encore sur ton serveur" + if (newCount > 0) " · $newCount nouvelles" else "",
+        error, data == null
+    ) {
+        item {
+            Row(Modifier.padding(start = 18.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("all" to "Tout", "movie" to "Films", "tv" to "Séries").forEach { (k, l) ->
+                    Button(
+                        onClick = { kind = k },
+                        shape = ButtonDefaults.shape(RoundedCornerShape(50)),
+                        scale = ButtonDefaults.scale(focusedScale = 1.05f),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.colors(
+                            containerColor = if (kind == k) Color(0x38FFFFFF) else Color(0x14FFFFFF),
+                            contentColor = Color.White,
+                            focusedContainerColor = Color.White,
+                            focusedContentColor = Color.Black
+                        )
+                    ) { Text(l, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
+        if (data != null && list.isEmpty()) item { InfoRow("Tu n'as rien raté", "Tout ce qui est sorti récemment est sur ton serveur, demandé ou écarté", icon = Icons.Rounded.CheckCircle) }
+        items(list.chunked(5), key = { row -> row.joinToString { "${it.optString("type")}:${it.optInt("tmdbId")}" } }) { row ->
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                row.forEach { x ->
+                    Column(Modifier.width(132.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        androidx.tv.material3.Card(
+                            onClick = { open = x },
+                            shape = androidx.tv.material3.CardDefaults.shape(RoundedCornerShape(12.dp)),
+                            border = androidx.tv.material3.CardDefaults.border(
+                                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(12.dp))
+                            ),
+                            scale = androidx.tv.material3.CardDefaults.scale(focusedScale = 1.06f),
+                            modifier = Modifier.fillMaxWidth().height(198.dp)
+                        ) {
+                            Box(Modifier.fillMaxSize().background(Color(0xFF1C1C1E))) {
+                                x.optString("poster").takeIf { it.startsWith("https://") }?.let { url ->
+                                    coil3.compose.AsyncImage(model = url, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                }
+                                if (x.optBoolean("isNew")) {
+                                    Text(
+                                        "Nouveau", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(6.dp).background(Blue, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(x.optString("title"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        val pfs = x.optJSONArray("platforms")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                        Text(
+                            listOfNotNull(if (x.optString("type") == "tv") "Série" else "Film", pfs.firstOrNull()).joinToString(" · "),
+                            color = Dim, fontSize = 13.sp, maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+    open?.let { x ->
+        val key = "${x.optString("type")}:${x.optInt("tmdbId")}"
+        val pfs = x.optJSONArray("platforms")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        LumioSheet(
+            onDismiss = { open = null },
+            title = x.optString("title"),
+            subtitle = listOfNotNull(if (x.optString("type") == "tv") "Série" else "Film", pfs.joinToString(", ").takeIf { it.isNotBlank() }, x.optString("date").takeIf { it.isNotBlank() && it != "null" }).joinToString(" · "),
+            width = 600.dp
+        ) {
+            val first = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { delay(120); runCatching { first.requestFocus() } }
+            LumioOption("Voir la fiche", detail = "Pour la regarder en streaming ou la télécharger", icon = Icons.Rounded.PlayCircle,
+                modifier = Modifier.focusRequester(first)) {
+                open = null
+                onOpen(x.optString("type"), x.optInt("tmdbId"))
+            }
+            LumioOption("Pas intéressé", detail = "Ne plus la proposer", icon = Icons.Rounded.Close) {
+                open = null
+                gone = gone + key
+                scope.launch {
+                    runCatching {
+                        client.sendJson("POST", "/api/proposals/dismiss", JSONObject().put("type", x.optString("type")).put("tmdbId", x.optInt("tmdbId")))
+                    }.onFailure { gone = gone - key; toast(context, it.message ?: "Action impossible") }
+                }
+            }
         }
     }
 }

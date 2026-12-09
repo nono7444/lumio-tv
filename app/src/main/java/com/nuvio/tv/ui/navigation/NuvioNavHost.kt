@@ -1390,7 +1390,16 @@ private fun PlaybackNavHost(
             if (com.nuvio.tv.lumio.LumioMode.ENABLED) {
                 com.nuvio.tv.ui.screens.lumio.LumioSettingsScreen(
                     onNavigateToCatalogOrder = { navController.navigate(Screen.CatalogOrder.route) },
-                    onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) }
+                    onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
+                    onOpenMedia = { type, tmdbId ->
+                        navController.navigate(
+                            Screen.Detail.createRoute(
+                                "tmdb:$tmdbId",
+                                if (type == "tv") "series" else "movie",
+                                com.nuvio.tv.lumio.LumioTmdbSearch.BASE_URL
+                            )
+                        )
+                    }
                 )
                 return@composable
             }
