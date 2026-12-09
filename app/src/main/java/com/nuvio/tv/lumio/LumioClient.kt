@@ -405,6 +405,9 @@ class LumioClient(private val context: Context) {
         }
     }
 
+    /** Résultat de la recherche dans l'abonnement IPTV au dernier Streaming : absent, loading, busy (ou null). */
+    @Volatile var lastIptvNote: String? = null
+
     /** Streaming (admin) : sources d'une qualité (TorBox, AllDebrid, sites WAStream). Renvoie la liste et, si vide, pourquoi. */
     suspend fun watchList(req: com.nuvio.tv.ui.screens.lumio.LumioStreamPicker.Req, quality: Int): Pair<List<com.nuvio.tv.ui.screens.lumio.LumioStreamSource>, String?> {
         val body = JSONObject()
@@ -417,6 +420,7 @@ class LumioClient(private val context: Context) {
             .put("year", req.year ?: JSONObject.NULL)
             .put("quality", quality)
         val j = JSONObject(call("POST", "/api/watch/list", body, readTimeoutMs = 120000))
+        lastIptvNote = j.optString("iptv").takeIf { it.isNotBlank() && it != "null" }
         val arr = j.optJSONArray("sources")
         val list = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
             val o = arr!!.optJSONObject(i) ?: return@mapNotNull null

@@ -132,7 +132,17 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
             opening != null -> "Ouverture : $opening…"
             sources == null && error == null -> "Recherche en $qLabel dans les caches et sur les sites…"
             error != null -> "Streaming $qLabel"
-            else -> "Streaming $qLabel · ${sources!!.size} source${if (sources!!.size > 1) "s" else ""}"
+            else -> {
+                val n = sources.orEmpty().size
+                // Ce qu'a donné l'abonnement IPTV (cherché en premier)
+                val iptv = when (client.lastIptvNote) {
+                    "absent" -> " · pas dans ton IPTV"
+                    "loading" -> " · catalogue IPTV en chargement"
+                    "busy" -> " · IPTV occupée (Live TV)"
+                    else -> ""
+                }
+                "Streaming $qLabel · $n source${if (n > 1) "s" else ""}$iptv"
+            }
         }
     ) {
         val first = remember { FocusRequester() }
@@ -178,13 +188,17 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
             else -> {
                 // Étape 2 : les sources, la première déjà sélectionnée → un seul « OK »
                 LaunchedEffect(sources) { delay(150); runCatching { first.requestFocus() } }
+                // Copie figée de la liste : « Autre qualité » remet sources à null pendant que la liste se dessine encore
+                // (lire sources!! ici faisait planter l'appli)
+                val shown = sources.orEmpty()
+                val firstId = shown.firstOrNull()?.id
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.heightIn(max = 420.dp)) {
-                    items(sources!!, key = { it.id }) { s ->
+                    items(shown, key = { it.id }) { s ->
                         LumioOption(
                             title = listOfNotNull(s.res ?: s.quality, s.lang).joinToString(" · ").ifBlank { s.name },
                             detail = s.name.takeIf { it != s.service },
                             trailing = listOfNotNull(s.via ?: s.service, s.sizeBytes.takeIf { it > 0 }?.let { formatSize(it) }).joinToString(" · "),
-                            modifier = if (s == sources!!.first()) Modifier.focusRequester(first) else Modifier
+                            modifier = if (s.id == firstId) Modifier.focusRequester(first) else Modifier
                         ) {
                             opening = s.service
                             scope.launch {
@@ -198,7 +212,7 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
                     item(key = "autre-qualite") {
                         LumioSheetDivider()
                         LumioOption(title = "Autre qualité", icon = androidx.compose.material.icons.Icons.Rounded.Tune) {
-                            quality = null; sources = null; error = null
+                            error = null; quality = null
                         }
                     }
                 }
