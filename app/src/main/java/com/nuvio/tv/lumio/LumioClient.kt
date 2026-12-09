@@ -24,6 +24,7 @@ import java.net.URL
 interface LumioEntryPoint {
     fun serverRepository(): ServerRepository
     fun watchProgressRepository(): com.nuvio.tv.domain.repository.WatchProgressRepository
+    fun playerSettingsDataStore(): com.nuvio.tv.data.local.PlayerSettingsDataStore
 }
 
 /** Valeurs identiques à Seerr. */

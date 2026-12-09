@@ -40,6 +40,7 @@ import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.lumio.LumioClient
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 private val Green = Color(0xFF30D158)
@@ -134,6 +135,30 @@ fun LumioSettingsContent(
                     else "Désactivé : affiches TMDB pour tous les titres. Relance l'appli pour tout mettre à jour.",
                     checked = betterPosters,
                     onToggle = { com.nuvio.tv.lumio.LumioPosterSource.setBetterPosters(context, !betterPosters) }
+                )
+
+                // Lecture : la TV se cale sur la cadence du film (24, 25 i/s…) — coupure de 1 à 2 s au lancement
+                val playerStore = remember {
+                    dagger.hilt.android.EntryPointAccessors.fromApplication(
+                        context.applicationContext, com.nuvio.tv.lumio.LumioEntryPoint::class.java
+                    ).playerSettingsDataStore()
+                }
+                val playerSettings by playerStore.playerSettings.collectAsState(initial = null)
+                val afrOn = playerSettings?.frameRateMatchingMode?.let { it != com.nuvio.tv.data.local.FrameRateMatchingMode.OFF } ?: false
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                SettingsToggleRow(
+                    title = "Adapter la fréquence d'image au film",
+                    subtitle = if (afrOn) "Activé : image plus fluide (sans micro-saccades), mais écran noir 1 à 2 s au lancement d'une vidéo"
+                    else "Désactivé : pas de coupure au lancement ; petites saccades possibles sur les mouvements de caméra lents",
+                    checked = afrOn,
+                    onToggle = {
+                        scope.launch {
+                            playerStore.setFrameRateMatchingMode(
+                                if (afrOn) com.nuvio.tv.data.local.FrameRateMatchingMode.OFF
+                                else com.nuvio.tv.data.local.FrameRateMatchingMode.START_STOP
+                            )
+                        }
+                    }
                 )
 
                 // Personnalisation de l'accueil : ordre des rangées, rangées masquées
