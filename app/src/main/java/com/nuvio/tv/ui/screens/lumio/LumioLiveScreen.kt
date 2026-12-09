@@ -300,7 +300,7 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
         val now = rememberNow()
         var focused by remember(group) { mutableStateOf<LiveEntry?>(null) }
         val hero = focused ?: shown.firstOrNull()
-        LiveHero(hero, hero?.let { guide[guideKey(it.name)] }, now)
+        LiveHero(hero, hero?.let { guideFor(guide, it.name) }, now)
 
         // Catégories, puis les sources (s'il y en a plusieurs) et « Recharger », sur une seule ligne
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
@@ -322,7 +322,7 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
             items(shown, key = { it.key }) { e ->
                 LiveCard(
                     entry = e,
-                    guide = guide[guideKey(e.name)],
+                    guide = guideFor(guide, e.name),
                     now = now,
                     fav = e.variants.any { it.ch.key in favorites },
                     onFocused = { focused = e },

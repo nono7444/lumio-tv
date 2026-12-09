@@ -69,6 +69,24 @@ fun guideKey(name: String): String =
     splitVariant(name).first.lowercase(Locale.FRANCE)
         .replace(Regex("""[^a-z0-9+]"""), "")
 
+/**
+ * Guide d'une chaîne de la liste : son nom, puis sans « FR » ni qualité (« FR - TF1 FHD » → TF1),
+ * et pour les chaînes « +1 » (même programme une heure plus tard) le guide de la chaîne d'origine décalé d'une heure.
+ */
+fun guideFor(guide: Map<String, GuideChannel>, name: String): GuideChannel? {
+    val k = guideKey(name)
+    guide[k]?.let { return it }
+    val clean = k.removePrefix("fr").replace(Regex("""(fhd|uhd|hd|4k|sd|hevc|h265|raw|backup|vip)+$"""), "")
+    guide[clean]?.let { return it }
+    val base = clean.removeSuffix("+1")
+    if (base != clean && base.isNotEmpty()) {
+        val g = guide[base] ?: guide["fr$base"] ?: return null
+        val h = 3_600_000L
+        return g.copy(name = "${g.name} +1", progs = g.progs.map { it.copy(start = it.start + h, end = it.end + h) })
+    }
+    return null
+}
+
 private val HOUR = SimpleDateFormat("HH:mm", Locale.FRANCE)
 private fun hour(t: Long) = HOUR.format(Date(t))
 
@@ -129,62 +147,51 @@ fun rememberLiveGuide(client: LumioClient, group: String?, enabled: Boolean): Ma
 
 private val Live = Color(0xFFFF453A)
 
-/** Grand bandeau du haut : programme en cours de la chaîne sélectionnée. */
+/** Bandeau du haut, compact : programme en cours de la chaîne sélectionnée (laisse la place aux chaînes). */
 @Composable
 fun LiveHero(entry: LiveEntry?, guide: GuideChannel?, now: Long, modifier: Modifier = Modifier) {
     val cur = guide?.current(now)
     val next = guide?.next(now)
-    Box(modifier = modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF141519))) {
+    Box(modifier = modifier.fillMaxWidth().height(118.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF141519))) {
         // Image du programme à droite, fondue vers la gauche sous le texte
         if (cur?.img != null) {
             AsyncImage(
                 model = cur.img,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxHeight().fillMaxWidth(0.68f).align(Alignment.CenterEnd)
+                modifier = Modifier.fillMaxHeight().fillMaxWidth(0.5f).align(Alignment.CenterEnd)
             )
             Box(
                 Modifier.fillMaxSize().background(
-                    Brush.horizontalGradient(0f to Color(0xFF141519), 0.38f to Color(0xFF141519), 0.75f to Color(0x66141519), 1f to Color(0x00141519))
+                    Brush.horizontalGradient(0f to Color(0xFF141519), 0.5f to Color(0xFF141519), 0.8f to Color(0x66141519), 1f to Color(0x00141519))
                 )
             )
-        } else if (entry?.logo != null) {
-            AsyncImage(
-                model = entry.logo,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxHeight(0.55f).fillMaxWidth(0.3f).align(Alignment.CenterEnd).padding(end = 48.dp)
-            )
         }
-        Column(
-            modifier = Modifier.fillMaxHeight().fillMaxWidth(0.58f).padding(start = 32.dp, top = 26.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (entry?.logo != null) {
-                    AsyncImage(model = entry.logo, contentDescription = entry.name, contentScale = ContentScale.Fit, modifier = Modifier.height(30.dp).width(64.dp))
-                }
-                Text(entry?.name ?: "", color = Color(0xCCFFFFFF), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                LiveDot()
+            if (entry?.logo != null) {
+                AsyncImage(model = entry.logo, contentDescription = entry.name, contentScale = ContentScale.Fit, modifier = Modifier.height(52.dp).width(92.dp))
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                cur?.title ?: (if (entry == null) "" else "Programme indisponible"),
-                color = Color.White,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (cur != null) {
-                Text("${hour(cur.start)} – ${hour(cur.end)} · encore ${remaining(cur, now)}", color = Color(0xB3FFFFFF), fontSize = 16.sp)
-                if (cur.desc.isNotBlank()) {
-                    Text(cur.desc, color = Color(0x99FFFFFF), fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+            Column(Modifier.weight(1f).fillMaxWidth(0.6f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(entry?.name ?: "", color = Color(0xCCFFFFFF), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    LiveDot()
                 }
-                Spacer(Modifier.weight(1f))
-                ProgressBar(cur, now, Modifier.fillMaxWidth(0.8f))
-                if (next != null) {
-                    Text("Ensuite · ${hour(next.start)}  ${next.title}", color = Color(0x99FFFFFF), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (cur != null) {
+                    Text(cur.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("${hour(cur.start)} – ${hour(cur.end)} · encore ${remaining(cur, now)}", color = Color(0xB3FFFFFF), fontSize = 15.sp, maxLines = 1)
+                        ProgressBar(cur, now, Modifier.width(140.dp))
+                    }
+                    if (next != null) {
+                        Text("Ensuite · ${hour(next.start)}  ${next.title}", color = Color(0x80FFFFFF), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else if (entry != null) {
+                    // Pas de guide pour cette chaîne : discret, sans grand titre
+                    Text("Pas de programme annoncé pour cette chaîne", color = Color(0x80FFFFFF), fontSize = 16.sp, maxLines = 1)
                 }
             }
         }

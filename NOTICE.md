@@ -95,3 +95,4 @@ Le code source complet est disponible dans ce dépôt, conformément à la GPL v
 - Streaming (9 déc. 2026) : le catalogue à la demande de l'abonnement IPTV (serveur 3.201.0) passe en premier ; trouvé dans la qualité demandée → lecture directe, sinon TorBox / AllDebrid comme avant (LumioStreamPicker.kt, LumioClient.kt).
 - Choix des sources (9 déc. 2026) : plantage sur « Autre qualité » corrigé (liste figée pendant le changement) ; le sous-titre dit ce qu'a donné l'abonnement IPTV (LumioStreamPicker.kt, LumioClient.kt).
 - Streaming (9 déc. 2026) : à la maison, les lectures par le serveur (abonnement IPTV, AllDebrid relayé) passent par son adresse locale (LumioLan.kt, LumioStreamPicker.kt).
+- TV en direct (10 déc. 2026) : bandeau du haut compact (118 dp au lieu de 220) ; guide retrouvé pour les chaînes « +1 » (programme de la chaîne d'origine décalé d'une heure), « FR - … FHD », etc. ; plus de grand « Programme indisponible » (LumioLiveGuide.kt, LumioLiveScreen.kt).
