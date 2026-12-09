@@ -80,7 +80,9 @@ data class LumioStreamSource(
     /** MULTI, VFF, VF, VFQ, VOSTFR, VO */
     val lang: String? = null,
     /** D'où vient le lien : TorBox ou AllDebrid */
-    val via: String? = null
+    val via: String? = null,
+    /** Trouvé dans l'abonnement IPTV : lancé directement, sans choisir */
+    val autoplay: Boolean = false
 )
 
 @Composable
@@ -106,7 +108,18 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
         sources = null
         error = null
         runCatching { client.watchList(req, q) }
-            .onSuccess { (list, why) -> sources = list; if (list.isEmpty()) error = why ?: "Aucune source en ${if (q == 2160) "4K" else "1080p"} pour l'instant" }
+            .onSuccess { (list, why) ->
+                val auto = list.firstOrNull { it.autoplay }
+                if (auto != null) {
+                    // Abonnement IPTV : lecture directe
+                    opening = "IPTV"
+                    runCatching { client.watchPick(auto.id) }
+                        .onSuccess { url -> close(); onPlay(url, label) }
+                        .onFailure { opening = null; sources = list; error = it.message ?: "IPTV indisponible" }
+                    return@onSuccess
+                }
+                sources = list; if (list.isEmpty()) error = why ?: "Aucune source en ${if (q == 2160) "4K" else "1080p"} pour l'instant"
+            }
             .onFailure { error = it.message ?: "Recherche impossible" }
     }
 

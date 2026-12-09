@@ -430,7 +430,8 @@ class LumioClient(private val context: Context) {
                 origin = o.optString("origin").ifBlank { null }?.takeIf { it != "null" },
                 res = o.optString("res").ifBlank { null }?.takeIf { it != "null" },
                 lang = o.optString("lang").ifBlank { null }?.takeIf { it != "null" },
-                via = o.optString("via").ifBlank { null }?.takeIf { it != "null" }
+                via = o.optString("via").ifBlank { null }?.takeIf { it != "null" },
+                autoplay = o.optString("id") == j.optString("autoplay")
             )
         }
         val tried = j.optJSONArray("tried")
