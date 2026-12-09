@@ -91,7 +91,8 @@ object LumioLan {
 
     /** Lien de chaîne relayée par le serveur → même lien en adresse locale si on est à la maison (appel bloquant). */
     fun rewrite(url: String): String {
-        val i = url.indexOf(IPTV_MARK)
+        // Chaînes relayées et lectures par le serveur (abonnement IPTV à la demande, AllDebrid relayé)
+        val i = url.indexOf(IPTV_MARK).takeIf { it > 0 } ?: url.indexOf("/watch/s/")
         if (i <= 0) return url
         val public = url.substring(0, i)
         if (isLocal(public)) return url

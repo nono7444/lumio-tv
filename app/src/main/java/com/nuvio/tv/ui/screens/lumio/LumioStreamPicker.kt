@@ -113,7 +113,8 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
                 if (auto != null) {
                     // Abonnement IPTV : lecture directe
                     opening = "IPTV"
-                    runCatching { client.watchPick(auto.id) }
+                    // À la maison : lu directement sur le serveur, sans passer par internet
+                    runCatching { client.watchPick(auto.id).let { u -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.nuvio.tv.lumio.LumioLan.rewrite(u) } } }
                         .onSuccess { url -> close(); onPlay(url, label) }
                         .onFailure { opening = null; sources = list; error = it.message ?: "IPTV indisponible" }
                     return@onSuccess
@@ -202,7 +203,7 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
                         ) {
                             opening = s.service
                             scope.launch {
-                                runCatching { client.watchPick(s.id) }
+                                runCatching { client.watchPick(s.id).let { u -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.nuvio.tv.lumio.LumioLan.rewrite(u) } } }
                                     .onSuccess { url -> close(); onPlay(url, label) }
                                     .onFailure { opening = null; error = it.message ?: "Source indisponible" }
                             }

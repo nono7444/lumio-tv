@@ -94,3 +94,4 @@ Le code source complet est disponible dans ce dépôt, conformément à la GPL v
 - Live TV (9 déc. 2026) : à la maison, la chaîne est lue directement sur le serveur (adresse locale donnée par le serveur 3.196.0) au lieu de passer par internet (LumioLan.kt, LumioWarm.kt).
 - Streaming (9 déc. 2026) : le catalogue à la demande de l'abonnement IPTV (serveur 3.201.0) passe en premier ; trouvé dans la qualité demandée → lecture directe, sinon TorBox / AllDebrid comme avant (LumioStreamPicker.kt, LumioClient.kt).
 - Choix des sources (9 déc. 2026) : plantage sur « Autre qualité » corrigé (liste figée pendant le changement) ; le sous-titre dit ce qu'a donné l'abonnement IPTV (LumioStreamPicker.kt, LumioClient.kt).
+- Streaming (9 déc. 2026) : à la maison, les lectures par le serveur (abonnement IPTV, AllDebrid relayé) passent par son adresse locale (LumioLan.kt, LumioStreamPicker.kt).
