@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -15,7 +16,7 @@ import kotlinx.coroutines.launch
 private const val LIVE_POLL_MS = 2_000L
 private const val LIVE_STUCK_MS = 12_000L          // lecture arrêtée alors qu'on n'a pas mis pause
 private const val LIVE_FROZEN_VIDEO_MS = 8_000L    // le son avance mais plus aucune image n'est affichée
-private const val LIVE_GRACE_MS = 30_000L          // démarrage / réouverture : la réserve se charge
+private const val LIVE_GRACE_MS = 15_000L          // démarrage / réouverture : la chaîne arrive (plus de réserve d'attente)
 
 internal fun PlayerRuntimeController.isLumioLiveStream(): Boolean =
     currentStreamUrl.contains("/api/iptv/r/") || streamName == "Live TV"
@@ -64,6 +65,13 @@ internal fun PlayerRuntimeController.startLumioLiveWatchdog() {
             healthySince = 0L
             reopenCount++
             Log.w(PlayerRuntimeController.TAG, "LUMIO_LIVE: flux figé (stuck=$stuck video=$frozenVideo), réouverture $reopenCount")
+            // Secours débit : à partir du 2e gel, on passe sur la version plus légère de la chaîne
+            // (le serveur Lumio choisit « TF1 HD » au lieu de « TF1 FHD », puis SD) ; une seule fois
+            if (reopenCount >= 2 && !currentStreamUrl.contains("lite=1")) {
+                currentStreamUrl = currentStreamUrl + (if (currentStreamUrl.contains('?')) "&" else "?") + "lite=1"
+                _uiState.update { it.copy(currentStreamUrl = currentStreamUrl) }
+                Log.w(PlayerRuntimeController.TAG, "LUMIO_LIVE: gels répétés, passage en version légère")
+            }
             releasePlayer(flushPlaybackState = false)
             reinitializeCurrentStream(startPaused = false)
             // Réouvertures répétées : on laisse un peu plus de temps à la chaîne pour revenir

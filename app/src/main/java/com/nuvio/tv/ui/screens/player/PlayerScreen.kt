@@ -247,7 +247,9 @@ fun PlayerScreen(
     val postPlayRecommendationFocusRequester = remember { FocusRequester() }
     val postPlayRecommendationPlayerWindowFocusRequester = remember { FocusRequester() }
     var skipButtonActuallyVisible by remember { mutableStateOf(false) }
-    var lumioIntro by remember { mutableStateOf(com.nuvio.tv.lumio.LumioMode.ENABLED) }
+    // Lumio : chaîne IPTV (relais du serveur) → pas d'intro ni d'écran de chargement, l'image arrive directement
+    val lumioLive = remember { (uiState.currentStreamUrl ?: "").contains("/api/iptv/") }
+    var lumioIntro by remember { mutableStateOf(com.nuvio.tv.lumio.LumioMode.ENABLED && !lumioLive) }
     var introPaused by remember { mutableStateOf(false) }
     // Lumio : le bouton « Sources » ouvre le choix de la qualité
     var showLumioQuality by remember { mutableStateOf(false) }
@@ -1343,7 +1345,7 @@ fun PlayerScreen(
         }
 
         LoadingOverlay(
-            visible = uiState.showLoadingOverlay && uiState.error == null && !postPlayRecommendationState.isVisible,
+            visible = uiState.showLoadingOverlay && uiState.error == null && !postPlayRecommendationState.isVisible && !lumioLive,
             backdropUrl = uiState.backdrop,
             logoUrl = uiState.logo,
             title = uiState.title,
