@@ -67,8 +67,8 @@ import java.net.URL
 data class LiveChannel(val key: String, val name: String, val logo: String?, val group: String, val url: String, val headers: Map<String, String>)
 private data class LiveSourceInfo(val id: String, val name: String, val kind: String, val url: String)
 
-private const val FAVORITES = "★ Favoris"
-private const val ALL = "Toutes"
+internal const val FAVORITES = "Favoris"
+internal const val ALL = "Toutes"
 
 private fun attr(line: String, name: String): String? =
     Regex("""$name="([^"]*)"""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
@@ -261,7 +261,7 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(start = 32.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val list = sources
         if (list == null) {
             Text("Chargement…", color = NuvioTheme.colors.TextSecondary)
@@ -295,41 +295,60 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
                 else -> mergeVariants(all.filter { it.group == group })
             }
         }
-        // Programme TV (sources du serveur Lumio) et chaîne sélectionnée (affichée en grand en haut)
+        // Programme TV (sources du serveur Lumio) et chaîne sélectionnée (affichée en grand à droite)
         val guide = rememberLiveGuide(client, group, enabled = source?.id?.startsWith("lumio-relay") == true)
         val now = rememberNow()
         var focused by remember(group) { mutableStateOf<LiveEntry?>(null) }
         val hero = focused ?: shown.firstOrNull()
-        LiveHero(hero, hero?.let { guideFor(guide, it.name) }, now)
-
-        // Catégories, puis les sources (s'il y en a plusieurs) et « Recharger », sur une seule ligne
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-            items(groups) { g -> Chip(g, g == group) { group = g } }
-            if (list.size > 1) items(list) { s ->
-                Chip(s.name, s.id == source?.id) {
-                    source = s
-                    prefs.edit().putString("source", s.id).apply()
+        val counts = remember(all, groups, favorites) {
+            groups.associateWith { g ->
+                when (g) {
+                    FAVORITES -> favorites.size
+                    ALL -> all.size
+                    else -> all.count { it.group == g }
                 }
             }
-            item { Chip("↻ Recharger", false) { reload++ } }
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-            contentPadding = PaddingValues(bottom = 48.dp, top = 6.dp)
-        ) {
-            items(shown, key = { it.key }) { e ->
-                LiveCard(
-                    entry = e,
-                    guide = guideFor(guide, e.name),
-                    now = now,
-                    fav = e.variants.any { it.ch.key in favorites },
-                    onFocused = { focused = e },
-                    onClick = { play(e.default.ch) },
-                    onLongClick = { menu = e }
+        // Trois colonnes : catégories · chaînes · programme en cours (LumioLiveDeck.kt)
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(Modifier.width(250.dp).fillMaxHeight()) {
+                LiveCategoryRail(
+                    groups = groups,
+                    counts = counts,
+                    selected = group,
+                    onSelect = { group = it },
+                    onReload = { reload++ },
+                    modifier = Modifier.weight(1f)
                 )
+                if (list.size > 1) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        items(list) { s ->
+                            Chip(s.name, s.id == source?.id) {
+                                source = s
+                                prefs.edit().putString("source", s.id).apply()
+                            }
+                        }
+                    }
+                }
             }
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier.width(500.dp).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp, start = 8.dp, end = 8.dp)
+            ) {
+                items(shown, key = { it.key }) { e ->
+                    LiveChannelCard(
+                        entry = e,
+                        guide = guideFor(guide, e.name),
+                        now = now,
+                        fav = e.variants.any { it.ch.key in favorites },
+                        onFocused = { focused = e },
+                        onClick = { play(e.default.ch) },
+                        onLongClick = { menu = e }
+                    )
+                }
+            }
+            LiveNowPanel(hero, hero?.let { guideFor(guide, it.name) }, now, Modifier.weight(1f).fillMaxHeight().padding(bottom = 24.dp))
         }
     }
     menu?.let { e ->
