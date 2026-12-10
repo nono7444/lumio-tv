@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 
 import android.content.Context
 import com.nuvio.tv.owntv.OwnTVIcon
+import androidx.compose.foundation.lazy.itemsIndexed
 import com.nuvio.tv.owntv.StageColors
 import com.nuvio.tv.owntv.StageTool
 import com.nuvio.tv.owntv.mpx
@@ -344,7 +345,7 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) 
                         verticalArrangement = Arrangement.spacedBy(4.mpx),
                         contentPadding = PaddingValues(bottom = 40.mpx, top = 4.mpx)
                     ) {
-                        androidx.compose.foundation.lazy.itemsIndexed(shown, key = { _, e -> e.key }) { i, e ->
+                        itemsIndexed(shown, key = { _, e -> e.key }) { i, e ->
                             OwnLiveRow(
                                 entry = e,
                                 number = i + 1,

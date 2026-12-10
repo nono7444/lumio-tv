@@ -100,6 +100,7 @@ object StageRadii {
 data class StageAccent(val accent: Color, val onAccent: Color, val focus: Color)
 val stageAccent = StageAccent(accent = Color(0xFF8BD450), onAccent = Color(0xFF0B2A12), focus = Color(0xFFD4F07A))
 
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 private fun variableFont(weight: FontWeight) =
     Font(R.font.plus_jakarta_sans_variable, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
 
