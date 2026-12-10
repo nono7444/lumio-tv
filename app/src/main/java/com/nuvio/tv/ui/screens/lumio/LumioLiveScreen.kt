@@ -11,6 +11,13 @@ import androidx.compose.material.icons.rounded.StarBorder
 // Chaînes groupées (France d'abord), favoris, lecture dans le lecteur de Lumio TV.
 
 import android.content.Context
+import com.nuvio.tv.owntv.OwnTVIcon
+import com.nuvio.tv.owntv.StageColors
+import com.nuvio.tv.owntv.StageTool
+import com.nuvio.tv.owntv.mpx
+import com.nuvio.tv.owntv.stageBackground
+import com.nuvio.tv.owntv.stageText
+import androidx.compose.foundation.layout.Spacer
 import org.json.JSONObject
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -148,22 +155,19 @@ private suspend fun loadChannels(context: Context, src: LiveSourceInfo, force: B
 /** Live TV : un seul onglet du menu, avec en haut « Chaînes » et « Matchs » (moins d'onglets dans la barre latérale). */
 @Composable
 fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
-    // 0 = chaînes, 1 = favoris, 2 = matchs (icônes rondes à gauche, comme sur la maquette)
-    var side by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-    Box(modifier = Modifier.fillMaxSize().background(DeckBg)) {
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.width(96.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                DeckSideIcons(selected = side, onSelect = { side = it })
+    // Design d'OwnTV (LumioOwnLive.kt, package owntv) : fond « Stage », liste des chaînes et scène à droite
+    var matches by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxSize().stageBackground()) {
+        if (matches) {
+            androidx.activity.compose.BackHandler { matches = false }
+            Column(Modifier.fillMaxSize().padding(start = 60.mpx, end = 60.mpx, top = 50.mpx)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(22.mpx), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Matchs", style = stageText(46, 800), color = StageColors.Text)
+                    StageTool("Chaînes", OwnTVIcon.LIVE_TV, onClick = { matches = false })
+                }
+                LumioMatchesScreen(onPlay, showTitle = false)
             }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                if (side == 2) {
-                    Column(Modifier.fillMaxSize().padding(top = 24.dp, end = 32.dp)) {
-                        Text("Matchs", style = MaterialTheme.typography.headlineLarge, color = Color.White)
-                        LumioMatchesScreen(onPlay, showTitle = false)
-                    }
-                } else LumioChannels(onPlay, favoritesOnly = side == 1)
-            }
-        }
+        } else LumioChannels(onPlay, onMatches = { matches = true })
     }
 }
 
@@ -182,7 +186,7 @@ private fun TabPill(label: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LumioChannels(onPlay: (LiveChannel) -> Unit, favoritesOnly: Boolean = false) {
+private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) {
     val context = LocalContext.current
     val client = remember { LumioClient.get(context) }
     val prefs = remember { context.getSharedPreferences("lumio_live", Context.MODE_PRIVATE) }
@@ -311,47 +315,74 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, favoritesOnly: Boolean 
                 }
             }
         }
-        // Icônes · catégories · chaînes · programme en cours sur toute la hauteur à droite (LumioLiveDeck.kt)
-        LaunchedEffect(favoritesOnly, favorites.isNotEmpty()) {
-            if (favoritesOnly && favorites.isNotEmpty()) group = FAVORITES
-            else if (!favoritesOnly && group == FAVORITES) group = groups.firstOrNull { it != FAVORITES && it != ALL } ?: ALL
-        }
+        // Design d'OwnTV : à gauche l'en-tête, les outils et les lignes de chaînes ; à droite l'heure,
+        // l'aperçu vidéo en direct de la chaîne sélectionnée et son programme (LumioOwnLive.kt)
+        var sheet by remember { mutableStateOf(false) }
+        val nowMs = rememberMinuteClock()
+        val heroIndex = shown.indexOfFirst { it.key == hero?.key }
         Box(Modifier.fillMaxSize()) {
-            LiveNowPanel(hero, hero?.let { guideFor(guide, it.name) }, now)
-            DeckHeader(now)
-            Row(Modifier.fillMaxSize().padding(top = 70.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.width(250.dp).fillMaxHeight()) {
-                    LiveCategoryRail(
-                        groups = groups,
-                        counts = counts,
-                        selected = group,
-                        onSelect = { group = it },
-                        onReload = { reload++ },
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (list.size > 1) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                            items(list) { s ->
-                                Chip(s.name, s.id == source?.id) {
-                                    source = s
-                                    prefs.edit().putString("source", s.id).apply()
-                                }
-                            }
+            Row(Modifier.fillMaxSize().padding(start = 40.mpx, end = 60.mpx, top = 46.mpx), horizontalArrangement = Arrangement.spacedBy(44.mpx)) {
+                Column(Modifier.weight(0.52f).fillMaxHeight()) {
+                    OwnLiveHeader(if (group == ALL || group == null) "Toutes les chaînes" else group!!, shown.size)
+                    Spacer(Modifier.height(20.mpx))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.mpx), verticalAlignment = Alignment.CenterVertically) {
+                        StageTool("Catégories", OwnTVIcon.LIST, onClick = { sheet = true })
+                        if (favorites.isNotEmpty()) StageTool("Favoris", OwnTVIcon.FAVORITE, active = group == FAVORITES, onClick = {
+                            group = if (group == FAVORITES) groups.firstOrNull { it != FAVORITES && it != ALL } ?: ALL else FAVORITES
+                        })
+                        StageTool("Matchs", OwnTVIcon.SPORTS, onClick = onMatches)
+                        if (list.size > 1) list.forEach { s ->
+                            StageTool(s.name, OwnTVIcon.PLAYLIST, active = s.id == source?.id, onClick = {
+                                source = s
+                                prefs.edit().putString("source", s.id).apply()
+                            })
+                        }
+                    }
+                    Spacer(Modifier.height(18.mpx))
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.mpx),
+                        contentPadding = PaddingValues(bottom = 40.mpx, top = 4.mpx)
+                    ) {
+                        androidx.compose.foundation.lazy.itemsIndexed(shown, key = { _, e -> e.key }) { i, e ->
+                            OwnLiveRow(
+                                entry = e,
+                                number = i + 1,
+                                now = guideFor(guide, e.name)?.current(nowMs),
+                                isFavorite = e.variants.any { it.ch.key in favorites },
+                                nowMs = nowMs,
+                                onFocus = { focused = e },
+                                onClick = { play(e.default.ch) },
+                                onLongClick = { menu = e }
+                            )
                         }
                     }
                 }
-                LiveChannelList(
-                    entries = shown,
-                    selected = hero,
-                    guideOf = { guideFor(guide, it.name) },
-                    now = now,
-                    isFav = { e -> e.variants.any { it.ch.key in favorites } },
-                    onFocused = { focused = it },
-                    onClick = { play(it.default.ch) },
-                    onLongClick = { menu = it },
-                    modifier = Modifier.width(480.dp).fillMaxHeight()
-                )
+                Column(Modifier.weight(0.48f).fillMaxHeight()) {
+                    OwnClock(nowMs, Modifier.align(Alignment.End))
+                    Spacer(Modifier.height(16.mpx))
+                    OwnLiveStagePane(
+                        entry = hero,
+                        number = if (heroIndex >= 0) heroIndex + 1 else null,
+                        guide = hero?.let { guideFor(guide, it.name) },
+                        previewUrl = hero?.default?.ch?.url,
+                        nowMs = nowMs
+                    )
+                    Spacer(Modifier.weight(1f))
+                    OwnKeyHints(
+                        listOf("OK" to "Regarder", "Maintenir OK" to "Qualité et favoris"),
+                        Modifier.align(Alignment.End).padding(bottom = 34.mpx)
+                    )
+                }
             }
+            if (sheet) OwnCategorySheet(
+                groups = groups,
+                counts = counts,
+                selected = group,
+                onSelect = { group = it },
+                onReload = { reload++ },
+                onDismiss = { sheet = false }
+            )
         }
     }
     menu?.let { e ->
