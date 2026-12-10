@@ -148,19 +148,21 @@ private suspend fun loadChannels(context: Context, src: LiveSourceInfo, force: B
 /** Live TV : un seul onglet du menu, avec en haut « Chaînes » et « Matchs » (moins d'onglets dans la barre latérale). */
 @Composable
 fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
-    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.padding(start = 48.dp, end = 48.dp, top = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("TV en direct", style = MaterialTheme.typography.headlineLarge, color = NuvioTheme.colors.TextPrimary, modifier = Modifier.padding(end = 16.dp))
-            TabPill("Chaînes", tab == 0) { tab = 0 }
-            TabPill("Matchs", tab == 1) { tab = 1 }
-        }
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            if (tab == 0) LumioChannels(onPlay) else LumioMatchesScreen(onPlay, showTitle = false)
+    // 0 = chaînes, 1 = favoris, 2 = matchs (icônes rondes à gauche, comme sur la maquette)
+    var side by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    Box(modifier = Modifier.fillMaxSize().background(DeckBg)) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.width(96.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                DeckSideIcons(selected = side, onSelect = { side = it })
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (side == 2) {
+                    Column(Modifier.fillMaxSize().padding(top = 24.dp, end = 32.dp)) {
+                        Text("Matchs", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                        LumioMatchesScreen(onPlay, showTitle = false)
+                    }
+                } else LumioChannels(onPlay, favoritesOnly = side == 1)
+            }
         }
     }
 }
@@ -180,7 +182,7 @@ private fun TabPill(label: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
+private fun LumioChannels(onPlay: (LiveChannel) -> Unit, favoritesOnly: Boolean = false) {
     val context = LocalContext.current
     val client = remember { LumioClient.get(context) }
     val prefs = remember { context.getSharedPreferences("lumio_live", Context.MODE_PRIVATE) }
@@ -261,7 +263,7 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize().padding(start = 32.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val list = sources
         if (list == null) {
             Text("Chargement…", color = NuvioTheme.colors.TextSecondary)
@@ -309,46 +311,47 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit) {
                 }
             }
         }
-        // Trois colonnes : catégories · chaînes · programme en cours (LumioLiveDeck.kt)
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Column(Modifier.width(250.dp).fillMaxHeight()) {
-                LiveCategoryRail(
-                    groups = groups,
-                    counts = counts,
-                    selected = group,
-                    onSelect = { group = it },
-                    onReload = { reload++ },
-                    modifier = Modifier.weight(1f)
-                )
-                if (list.size > 1) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                        items(list) { s ->
-                            Chip(s.name, s.id == source?.id) {
-                                source = s
-                                prefs.edit().putString("source", s.id).apply()
+        // Icônes · catégories · chaînes · programme en cours sur toute la hauteur à droite (LumioLiveDeck.kt)
+        LaunchedEffect(favoritesOnly, favorites.isNotEmpty()) {
+            if (favoritesOnly && favorites.isNotEmpty()) group = FAVORITES
+            else if (!favoritesOnly && group == FAVORITES) group = groups.firstOrNull { it != FAVORITES && it != ALL } ?: ALL
+        }
+        Box(Modifier.fillMaxSize()) {
+            LiveNowPanel(hero, hero?.let { guideFor(guide, it.name) }, now)
+            DeckHeader(now)
+            Row(Modifier.fillMaxSize().padding(top = 70.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.width(250.dp).fillMaxHeight()) {
+                    LiveCategoryRail(
+                        groups = groups,
+                        counts = counts,
+                        selected = group,
+                        onSelect = { group = it },
+                        onReload = { reload++ },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (list.size > 1) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                            items(list) { s ->
+                                Chip(s.name, s.id == source?.id) {
+                                    source = s
+                                    prefs.edit().putString("source", s.id).apply()
+                                }
                             }
                         }
                     }
                 }
+                LiveChannelList(
+                    entries = shown,
+                    selected = hero,
+                    guideOf = { guideFor(guide, it.name) },
+                    now = now,
+                    isFav = { e -> e.variants.any { it.ch.key in favorites } },
+                    onFocused = { focused = it },
+                    onClick = { play(it.default.ch) },
+                    onLongClick = { menu = it },
+                    modifier = Modifier.width(480.dp).fillMaxHeight()
+                )
             }
-            androidx.compose.foundation.lazy.LazyColumn(
-                modifier = Modifier.width(500.dp).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp, start = 8.dp, end = 8.dp)
-            ) {
-                items(shown, key = { it.key }) { e ->
-                    LiveChannelCard(
-                        entry = e,
-                        guide = guideFor(guide, e.name),
-                        now = now,
-                        fav = e.variants.any { it.ch.key in favorites },
-                        onFocused = { focused = e },
-                        onClick = { play(e.default.ch) },
-                        onLongClick = { menu = e }
-                    )
-                }
-            }
-            LiveNowPanel(hero, hero?.let { guideFor(guide, it.name) }, now, Modifier.weight(1f).fillMaxHeight().padding(bottom = 24.dp))
         }
     }
     menu?.let { e ->
