@@ -7,6 +7,20 @@ package com.nuvio.tv.ui.screens.lumio
 // « Mes équipes » : les matchs des équipes favorites en tête (choisies ici, gardées sur la box).
 
 import android.content.Context
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.em
+import com.nuvio.tv.owntv.OwnTVIcon
+import com.nuvio.tv.owntv.StageColors
+import com.nuvio.tv.owntv.StageLiveBadge
+import com.nuvio.tv.owntv.StageRadii
+import com.nuvio.tv.owntv.StageSurface
+import com.nuvio.tv.owntv.StageTag
+import com.nuvio.tv.owntv.StageTool
+import com.nuvio.tv.owntv.drawInnerRing
+import com.nuvio.tv.owntv.mpx
+import com.nuvio.tv.owntv.mpxSp
+import com.nuvio.tv.owntv.stageAccent
+import com.nuvio.tv.owntv.stageText
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -159,26 +173,26 @@ fun LumioMatchesScreen(onPlay: (LiveChannel) -> Unit, showTitle: Boolean = true)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = if (showTitle) 28.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (showTitle) Text("Matchs", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+        Column(modifier = Modifier.fillMaxSize().padding(start = if (showTitle) 48.dp else 0.dp, end = if (showTitle) 48.dp else 0.dp, top = if (showTitle) 28.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(12.mpx)) {
+            if (showTitle) Text("Matchs", style = stageText(46, 800), color = StageColors.Text)
             val all = matches
             if (all == null) {
-                Text(error ?: "Chargement des matchs du jour…", color = Color(0xB3FFFFFF))
+                Text(error ?: "Chargement des matchs du jour…", style = stageText(19, 400), color = StageColors.Muted)
                 return@Column
             }
             val mine = all.filter { it.favOf(teams) }
             val sports = all.groupingBy { it.sport }.eachCount().toList()
                 .sortedBy { (s, _) -> SPORT_ORDER.indexOf(s).let { if (it < 0) 99 else it } }
             // Filtres : mes équipes, à la télé (chaîne trouvée), tous ; puis les sports
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                item { Pill("★ Mes équipes${if (mine.isNotEmpty()) " · ${mine.size}" else ""}", filter == Filter.FAV) { filter = if (filter == Filter.FAV) Filter.TV else Filter.FAV } }
-                item { Pill("📺 À la télé", filter == Filter.TV) { filter = Filter.TV } }
-                item { Pill("Tous les matchs", filter == Filter.ALL) { filter = Filter.ALL } }
-                item { Pill("☆ Choisir mes équipes", false) { picker = true } }
-                if (sports.size > 1) {
-                    item { Pill("Tous les sports", sport == null) { sport = null } }
-                    items(sports, key = { it.first }) { (s, n) -> Pill("${icon(s)} $s · $n", sport == s) { sport = if (sport == s) null else s } }
-                }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.mpx), contentPadding = PaddingValues(vertical = 4.dp)) {
+                item { StageTool("Mes équipes${if (mine.isNotEmpty()) " · ${mine.size}" else ""}", OwnTVIcon.FAVORITE, active = filter == Filter.FAV, onClick = { filter = if (filter == Filter.FAV) Filter.TV else Filter.FAV }) }
+                item { StageTool("À la télé", OwnTVIcon.LIVE_TV, active = filter == Filter.TV, onClick = { filter = Filter.TV }) }
+                item { StageTool("Tous les matchs", OwnTVIcon.LIST, active = filter == Filter.ALL, onClick = { filter = Filter.ALL }) }
+                item { StageTool("Choisir mes équipes", OwnTVIcon.ADD, onClick = { picker = true }) }
+            }
+            if (sports.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.mpx), contentPadding = PaddingValues(vertical = 2.dp)) {
+                item { StageTool("Tous les sports", OwnTVIcon.SPORTS, active = sport == null, onClick = { sport = null }) }
+                items(sports, key = { it.first }) { (s, n) -> StageTool("${icon(s)} $s · $n", OwnTVIcon.SPORTS, active = sport == s, onClick = { sport = if (sport == s) null else s }) }
             }
             val shown = all.filter { m ->
                 (sport == null || m.sport == sport) && when (filter) {
@@ -211,11 +225,10 @@ fun LumioMatchesScreen(onPlay: (LiveChannel) -> Unit, showTitle: Boolean = true)
                 sections.forEach { (title, list) ->
                     item(key = "h:$title") {
                         Text(
-                            title,
-                            color = if (title.startsWith("●")) Color(0xFFEA4335) else if (title.startsWith("★")) Color(0xFFFFB340) else Color.White,
-                            fontWeight = FontWeight.Black,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(top = 8.dp)
+                            title.replace(Regex("^[^\\p{L}●]+"), "").uppercase(),
+                            style = stageText(15, 800, 0.12.em),
+                            color = if (title.startsWith("●")) Color(0xFFFF4D4D) else if (title.startsWith("★")) stageAccent.accent else StageColors.Muted,
+                            modifier = Modifier.padding(top = 14.mpx, start = 6.mpx)
                         )
                     }
                     items(list, key = { "$title:${it.id}" }) { m -> MatchLine(m, m.favOf(teams)) { warm.play(it) } }
@@ -241,79 +254,86 @@ private fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
     ) { Text(label, maxLines = 1) }
 }
 
+/**
+ * Un match, au design de la Live TV (thème « Stage » d'OwnTV) : à gauche l'heure 30/800 (ou EN DIRECT + minute),
+ * la compétition en étiquette ; au milieu les deux équipes l'une sous l'autre (écusson, nom 22/700, score) ;
+ * à droite les chaînes (la première en vert, focus = vert plein). Mes équipes : dégradé vert et anneau.
+ */
 @Composable
 private fun MatchLine(m: MatchRow, fav: Boolean, onPlay: (LiveChannel) -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val a = stageAccent
+    val r = StageRadii.Row
     Row(
         modifier = Modifier.fillMaxWidth()
-            .background(Color(0xFF16171D), shape)
-            .then(if (fav) Modifier.border(2.dp, Color(0xFFFFB340), shape) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
-        // Heure, ou DIRECT + minute
-        Column(modifier = Modifier.width(120.dp)) {
-            if (m.live) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(10.dp).background(Color(0xFFEA4335), CircleShape))
-                    Text("DIRECT", color = Color(0xFFEA4335), fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge)
-                }
-                m.clock?.let { Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelMedium) }
-            } else if (m.done) {
-                Text("Terminé", color = Color(0x99FFFFFF), fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
-                Text(m.hour, color = Color(0x80FFFFFF), style = MaterialTheme.typography.labelMedium)
-            } else {
-                Text(m.hour, color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
+            .drawBehind {
+                val cr = androidx.compose.ui.geometry.CornerRadius(r.toPx())
+                if (fav) {
+                    drawRoundRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(a.accent.copy(alpha = 0.26f), a.accent.copy(alpha = 0.08f))), cornerRadius = cr)
+                    drawInnerRing(a.focus, 2.mpx.toPx(), r.toPx())
+                } else drawRoundRect(Color.White.copy(alpha = 0.04f), cornerRadius = cr)
             }
-            Text(
-                "${icon(m.sport)} ${m.comp ?: m.sport}",
-                color = Color(0x99FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall
-            )
+            .padding(horizontal = 24.mpx, vertical = 18.mpx),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(28.mpx)
+    ) {
+        Column(modifier = Modifier.width(170.mpx), verticalArrangement = Arrangement.spacedBy(6.mpx)) {
+            when {
+                m.live -> {
+                    StageLiveBadge("DIRECT")
+                    m.clock?.let { Text(it, style = stageText(17, 700), color = Color(0xFFFF8A80)) }
+                }
+                m.done -> {
+                    Text(m.hour, style = stageText(30, 800).copy(fontFeatureSettings = "tnum"), color = StageColors.Dim)
+                    Text("Terminé", style = stageText(15, 700), color = StageColors.Dim)
+                }
+                else -> Text(m.hour, style = stageText(30, 800, (-0.5).mpxSp).copy(fontFeatureSettings = "tnum"), color = StageColors.Text)
+            }
+            StageTag("${icon(m.sport)} ${(m.comp ?: m.sport).uppercase()}")
         }
-        // Équipes et score
+        val sc = m.score?.let { Regex("""(\d+)\D+(\d+)""").find(it)?.groupValues }
         if (m.home != null && m.away != null) {
-            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                    Text(m.home, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
-                    m.homeLogo?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(34.dp)) }
-                }
-                Text(m.score ?: "vs", color = if (m.score != null) Color.White else Color(0x80FFFFFF), fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(90.dp), textAlign = TextAlign.Center, maxLines = 1)
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    m.awayLogo?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(34.dp)) }
-                    Text(m.away, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.mpx)) {
+                TeamLine(m.home, m.homeLogo, sc?.get(1))
+                TeamLine(m.away, m.awayLogo, sc?.get(2))
             }
         } else {
-            Text(m.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(m.title, style = stageText(22, 700), color = StageColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
-        // Chaînes : OK pour regarder ; sinon le diffuseur connu
         if (m.channels.isEmpty() || m.done) {
             Text(
-                if (m.done) "" else if (m.tv.isNotEmpty()) "📺 ${m.tv.joinToString(" · ")}" else "Pas de diffusion TV connue",
-                color = Color(0x80FFFFFF), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
-                style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(420.dp)
+                if (m.done) "" else if (m.tv.isNotEmpty()) m.tv.joinToString(" · ") + " — absente de ton IPTV" else "Pas de diffusion TV connue",
+                style = stageText(16, 500), color = StageColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+                modifier = Modifier.width(520.mpx)
             )
-        } else LazyRow(modifier = Modifier.width(420.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-            items(m.channels, key = { it.id }) { c ->
-                val cshape = RoundedCornerShape(12.dp)
-                Card(
-                    onClick = {
-                        onPlay(LiveChannel(key = "match:${m.id}:${c.id}", name = "${m.title} · ${c.name}", logo = c.logo, group = "match", url = c.url, headers = emptyMap()))
-                    },
-                    modifier = Modifier.width(150.dp).height(64.dp),
-                    shape = CardDefaults.shape(cshape),
-                    border = CardDefaults.border(focusedBorder = Border(border = BorderStroke(3.dp, Color.White), shape = cshape)),
-                    scale = CardDefaults.scale(focusedScale = 1.08f),
-                    colors = CardDefaults.colors(containerColor = Color(0xFF2C2C2E), focusedContainerColor = Color(0xFF3A3A3C))
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (c.logo != null) AsyncImage(model = c.logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(width = 44.dp, height = 30.dp))
-                        Text(c.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+        } else LazyRow(modifier = Modifier.width(620.mpx), horizontalArrangement = Arrangement.spacedBy(10.mpx, Alignment.End)) {
+            items(m.channels.size, key = { m.channels[it].id }) { i ->
+                val c = m.channels[i]
+                StageSurface(
+                    onClick = { onPlay(LiveChannel(key = "match:${m.id}:${c.id}", name = "${m.title} · ${c.name}", logo = c.logo, group = "match", url = c.url, headers = emptyMap())) },
+                    radius = StageRadii.Tool,
+                    modifier = Modifier.height(64.mpx),
+                    idle = Modifier.drawBehind { drawRoundRect(if (i == 0) a.accent else Color.White.copy(alpha = 0.06f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(StageRadii.Tool.toPx())) },
+                ) { focused ->
+                    Row(Modifier.padding(horizontal = 14.mpx), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.mpx)) {
+                        if (c.logo != null) AsyncImage(model = c.logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(width = 52.mpx, height = 34.mpx))
+                        else OwnTVIcon(OwnTVIcon.PLAY, if (focused || i == 0) a.onAccent else StageColors.Text, Modifier.size(18.mpx), filled = true)
+                        Text(c.name, style = stageText(17, 800), color = if (focused || i == 0) a.onAccent else StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
+    }
+}
+
+/** Une équipe : écusson sur une petite plaque, nom, score à droite. */
+@Composable
+private fun TeamLine(name: String, logo: String?, score: String?) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.mpx)) {
+        Box(Modifier.size(40.mpx).background(StageColors.ControlFill, RoundedCornerShape(8.mpx)), contentAlignment = Alignment.Center) {
+            if (logo != null) AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(30.mpx))
+        }
+        Text(name, style = stageText(22, 700), color = StageColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (score != null) Text(score, style = stageText(24, 800).copy(fontFeatureSettings = "tnum"), color = StageColors.Text, modifier = Modifier.padding(end = 8.mpx))
     }
 }
 
