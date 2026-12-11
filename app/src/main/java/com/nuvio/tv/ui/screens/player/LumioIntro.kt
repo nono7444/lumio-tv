@@ -1,7 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 // Lumio TV : intro « L » avant chaque lecture (directe ou streaming). C'est une vraie vidéo (res/raw/lumio_intro.mp4,
-// 1080p, 4 s, son « Cinéma ») calculée hors ligne avec flou de mouvement et halo lumineux : tools/intro/render_intro.py.
+// 720p, 4 s, son « Cinéma », fondu au noir à la fin) calculée hors ligne avec flou de mouvement et halo lumineux : tools/intro/render_intro.py.
 // Pendant l'intro, la vidéo du film se charge derrière ; sautée si les animations sont coupées sur la box.
 
 import android.net.Uri
@@ -42,9 +42,11 @@ fun lumioAnimationsOff(): Boolean {
     }
 }
 
-/** Moment de la vidéo où les rubans s'éteignent : le film démarre dessous et l'intro se fond dedans. */
-private const val REVEAL_AT_MS = 2_550L
-private const val FADE_MS = 900L
+/** Moment où la vidéo est redevenue noire (les rubans s'éteignent en fondu, 2,55 → 3,3 s) : le film démarre dessous. */
+private const val REVEAL_AT_MS = 3_250L
+/** Petite attente que la première image du film s'affiche, puis fondu du noir vers le film. */
+private const val FIRST_FRAME_MS = 300L
+private const val FADE_MS = 1_000L
 
 /**
  * Joue l'intro une fois au-dessus du film. Vers la fin ([REVEAL_AT_MS]), [onReveal] relance le film dessous
@@ -104,14 +106,16 @@ fun LumioIntro(onDone: () -> Unit, modifier: Modifier = Modifier, onReveal: () -
         }
     }
     // Fondu de l'intro vers le film, puis fin
+    // La vidéo de l'intro finit elle-même en fondu au noir ; on retire alors sa surface (l'alpha d'une SurfaceView
+    // n'est pas respecté sur beaucoup de box) et c'est un voile noir Compose qui s'efface en douceur vers le film
     LaunchedEffect(revealed) {
         if (!revealed) return@LaunchedEffect
-        alpha.animateTo(0f, androidx.compose.animation.core.tween(FADE_MS.toInt(), easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        delay(FIRST_FRAME_MS)
+        alpha.animateTo(0f, androidx.compose.animation.core.tween(FADE_MS.toInt(), easing = androidx.compose.animation.core.LinearOutSlowInEasing))
         done.value()
     }
-    LaunchedEffect(alpha.value, surface) { surface?.alpha = alpha.value }
     Box(modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }.background(Color.Black)) {
-        AndroidView(
+        if (!revealed) AndroidView(
             factory = { ctx ->
                 SurfaceView(ctx).also {
                     it.setZOrderMediaOverlay(true)
