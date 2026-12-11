@@ -366,7 +366,9 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) 
                         entry = hero,
                         number = if (heroIndex >= 0) heroIndex + 1 else null,
                         guide = hero?.let { guideFor(guide, it.name) },
-                        previewUrl = hero?.default?.ch?.url,
+                        // Aperçu vidéo seulement pour les chaînes du relais du serveur (une connexion partagée) :
+                        // sur un abonnement perso (1 connexion), l'aperçu bloquerait l'ouverture de la chaîne
+                        previewUrl = hero?.default?.ch?.url?.takeIf { "/api/iptv/r/" in it },
                         nowMs = nowMs
                     )
                     Spacer(Modifier.weight(1f))
