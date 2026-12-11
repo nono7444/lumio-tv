@@ -251,6 +251,8 @@ fun PlayerScreen(
     val lumioLive = remember { (uiState.currentStreamUrl ?: "").contains("/api/iptv/") }
     var lumioIntro by remember { mutableStateOf(com.nuvio.tv.lumio.LumioMode.ENABLED && !lumioLive) }
     var introPaused by remember { mutableStateOf(false) }
+    // Fin de l'intro atteinte : le film ne doit plus être remis en pause
+    var introRevealed by remember { mutableStateOf(false) }
     // Lumio : le bouton « Sources » ouvre le choix de la qualité
     var showLumioQuality by remember { mutableStateOf(false) }
     var restoreStreamInfoFocus by remember { mutableStateOf(false) }
@@ -1360,13 +1362,22 @@ fun PlayerScreen(
         // elle attend en pause et repart à la fin (on ne rate pas le début).
         if (lumioIntro) {
             LaunchedEffect(uiState.isPlaying) {
-                if (uiState.isPlaying && !introPaused) {
+                if (uiState.isPlaying && !introPaused && !introRevealed) {
                     introPaused = true
                     viewModel.onEvent(PlayerEvent.OnPlayPause)
                     viewModel.hideControls()
                 }
             }
             LumioIntro(
+                // Fin de l'intro : le film repart dessous pendant que l'intro se fond dedans
+                onReveal = {
+                    introRevealed = true
+                    if (introPaused) {
+                        introPaused = false
+                        viewModel.onEvent(PlayerEvent.OnPlayPause)
+                        viewModel.hideControls()
+                    }
+                },
                 onDone = {
                     lumioIntro = false
                     if (introPaused) {
