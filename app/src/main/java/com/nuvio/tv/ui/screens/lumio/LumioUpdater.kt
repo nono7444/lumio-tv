@@ -6,6 +6,23 @@ package com.nuvio.tv.ui.screens.lumio
 // L'APK est effacé au lancement suivant (peu de place sur un Chromecast). Code original Lumio.
 
 import android.content.Context
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Image
+import android.view.WindowManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -44,7 +61,31 @@ import java.net.URL
 
 private const val RELEASES = "https://api.github.com/repos/nono7444/lumio-tv/releases/latest"
 
-private data class LumioRelease(val version: String, val number: Int, val apkUrl: String, val size: Long)
+data class LumioRelease(val version: String, val number: Int, val apkUrl: String, val size: Long, val notes: List<String> = emptyList())
+
+/** État partagé : la fenêtre (lancement) et le bouton des Réglages s'en servent. */
+object LumioUpdates {
+    /** Version plus récente que celle installée (null = à jour ou pas encore vérifié). */
+    var available by mutableStateOf<LumioRelease?>(null)
+    /** La fenêtre « Mise à jour disponible » est ouverte. */
+    var showing by mutableStateOf(false)
+    var checking by mutableStateOf(false)
+    var lastCheck by mutableStateOf<Long?>(null)
+    var checkError by mutableStateOf<String?>(null)
+
+    /** Vérifie maintenant ; [open] ouvre la fenêtre s'il y a une nouvelle version. */
+    suspend fun check(open: Boolean) {
+        if (checking) return
+        checking = true
+        checkError = null
+        val r = latestRelease()
+        checking = false
+        lastCheck = System.currentTimeMillis()
+        if (r == null) { checkError = "GitHub injoignable, réessaie plus tard."; return }
+        available = if (r.number > buildNumber(BuildConfig.VERSION_NAME)) r else null
+        if (open && available != null) showing = true
+    }
+}
 
 /** « v1.0.115 » / « 1.0.115 » → 115 (le dernier nombre). */
 private fun buildNumber(v: String): Int = Regex("""(\d+)\D*$""").find(v)?.groupValues?.get(1)?.toIntOrNull() ?: 0
@@ -72,10 +113,27 @@ private suspend fun latestRelease(): LumioRelease? = withContext(Dispatchers.IO)
             val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
             val tag = j.optString("tag_name")
             val (url, size) = pickApk(j.optJSONArray("assets") ?: return@runCatching null) ?: return@runCatching null
-            LumioRelease(tag.removePrefix("v"), buildNumber(tag), url, size)
+            LumioRelease(tag.removePrefix("v"), buildNumber(tag), url, size, notesSince(buildNumber(BuildConfig.VERSION_NAME), tag))
         } finally { c.disconnect() }
     }.getOrNull()
 }
+
+/** Nouveautés : les messages des changements publiés depuis la version installée (sans les « Build : »). */
+private fun notesSince(mine: Int, tag: String): List<String> = runCatching {
+    val c = URL("https://api.github.com/repos/nono7444/lumio-tv/compare/v1.0.$mine...$tag").openConnection() as HttpURLConnection
+    c.connectTimeout = 8_000
+    c.readTimeout = 10_000
+    c.setRequestProperty("User-Agent", "Lumio TV")
+    try {
+        if (c.responseCode != 200) return@runCatching emptyList()
+        val commits = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONArray("commits") ?: return@runCatching emptyList()
+        (commits.length() - 1 downTo 0).mapNotNull { i ->
+            commits.optJSONObject(i)?.optJSONObject("commit")?.optString("message")?.lineSequence()?.firstOrNull()
+                ?.replace(Regex("""\s*\[skip ci]"""), "")?.trim()
+                ?.takeIf { it.isNotBlank() && !it.startsWith("Build", true) && !it.startsWith("Merge", true) }
+        }.distinct().take(5)
+    } finally { c.disconnect() }
+}.getOrDefault(emptyList<String>())
 
 /** Télécharge l'APK (progression 0..1), en suivant les redirections de GitHub. */
 private suspend fun download(context: Context, r: LumioRelease, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
@@ -145,17 +203,10 @@ private fun install(context: Context, apk: File) {
     )
 }
 
-/** À poser une fois à la racine de l'appli : vérifie au lancement et propose la mise à jour. */
+/** À poser une fois à la racine de l'appli : vérifie au lancement (toutes les 6 h) et affiche la fenêtre. */
 @Composable
 fun LumioUpdatePrompt() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var release by remember { mutableStateOf<LumioRelease?>(null) }
-    var progress by remember { mutableStateOf<Float?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var needsPermission by remember { mutableStateOf(false) }
-    var apk by remember { mutableStateOf<File?>(null) }
-
     LaunchedEffect(Unit) {
         // APK de la mise à jour précédente : déjà installé, on libère la place
         withContext(Dispatchers.IO) { updatesDir(context).listFiles()?.forEach { it.delete() } }
@@ -163,17 +214,24 @@ fun LumioUpdatePrompt() {
         val now = System.currentTimeMillis()
         if (now - prefs.getLong("checked_at", 0) < 6 * 3600_000L) return@LaunchedEffect
         delay(4_000) // l'appli démarre d'abord
-        val r = latestRelease() ?: return@LaunchedEffect
-        prefs.edit().putLong("checked_at", now).apply()
-        val mine = buildNumber(BuildConfig.VERSION_NAME)
-        if (r.number > mine) release = r
+        LumioUpdates.check(open = true)
+        if (LumioUpdates.checkError == null) prefs.edit().putLong("checked_at", now).apply()
     }
+    val r = LumioUpdates.available
+    if (LumioUpdates.showing && r != null) UpdateDialog(r) { LumioUpdates.showing = false }
+}
 
-    val r = release ?: return
-    val close = {
-        // « Plus tard » : reproposée au prochain lancement après 6 h
-        if (progress == null) release = null
-    }
+/** Fenêtre « Nouvelle version » : logo, version, nouveautés, progression, Mettre à jour / Plus tard. */
+@Composable
+private fun UpdateDialog(r: LumioRelease, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var needsPermission by remember { mutableStateOf(false) }
+    var apk by remember { mutableStateOf<File?>(null) }
+    val close = { if (progress == null) onClose() }
+
     fun start() {
         error = null
         if (!canInstall(context)) { needsPermission = true; askInstallPermission(context); return }
@@ -189,34 +247,101 @@ fun LumioUpdatePrompt() {
     }
 
     val focus = remember { FocusRequester() }
-    val mo = if (r.size > 0) " · ${r.size / 1_000_000} Mo" else ""
-    LumioSheet(
-        onDismiss = close,
-        title = "Mise à jour disponible",
-        subtitle = "Lumio TV ${r.version} (tu as ${BuildConfig.VERSION_NAME})$mo",
-        width = 600.dp
-    ) {
-        val p = progress
-        when {
-            p != null -> {
-                Text("Téléchargement… ${(p * 100).toInt()} %", color = Color(0x99FFFFFF), fontSize = 16.sp)
-                Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(6.dp).background(Color(0x22FFFFFF), RoundedCornerShape(3.dp))) {
-                    Box(Modifier.fillMaxWidth(p.coerceAtLeast(0.02f)).height(6.dp).background(Color.White, RoundedCornerShape(3.dp)))
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window?.setDimAmount(0.8f)
+        }
+        Row(
+            Modifier
+                .width(760.dp)
+                .background(Color(0xFF17181C), RoundedCornerShape(28.dp))
+                .padding(32.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp)
+        ) {
+            Image(
+                painter = painterResource(com.nuvio.tv.R.mipmap.ic_launcher),
+                contentDescription = null,
+                modifier = Modifier.size(112.dp).clip(RoundedCornerShape(26.dp))
+            )
+            Column(Modifier.weight(1f)) {
+                Text("NOUVELLE VERSION", color = Color(0x99FFFFFF), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("Lumio TV ${r.version}", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Tu as la ${BuildConfig.VERSION_NAME}" + (if (r.size > 0) " · ${r.size / 1_000_000} Mo" else ""),
+                    color = Color(0x99FFFFFF), fontSize = 17.sp
+                )
+                if (r.notes.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    Text("Nouveautés", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    r.notes.forEach { n ->
+                        Row(Modifier.padding(vertical = 3.dp)) {
+                            Text("•", color = Color(0x99FFFFFF), fontSize = 17.sp, modifier = Modifier.width(18.dp))
+                            Text(n, color = Color(0xDDFFFFFF), fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+                val p = progress
+                when {
+                    p != null -> {
+                        Text("Téléchargement… ${(p * 100).toInt()} %", color = Color(0x99FFFFFF), fontSize = 17.sp)
+                        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(8.dp).background(Color(0x22FFFFFF), RoundedCornerShape(4.dp))) {
+                            Box(Modifier.fillMaxWidth(p.coerceAtLeast(0.02f)).height(8.dp).background(Color.White, RoundedCornerShape(4.dp)))
+                        }
+                    }
+                    needsPermission -> Text(
+                        "Autorise Lumio TV à installer des applis dans la fenêtre qui s'ouvre, reviens, puis choisis Installer.",
+                        color = Color(0x99FFFFFF), fontSize = 17.sp
+                    )
+                    error != null -> Text(error ?: "", color = Color(0xFFFF8A80), fontSize = 17.sp)
+                    apk != null -> Text("Téléchargée. Si l'installation n'a pas démarré, choisis Installer.", color = Color(0x99FFFFFF), fontSize = 17.sp)
+                }
+                if (p == null) {
+                    if (needsPermission || error != null || apk != null) Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LumioSheetButton(if (needsPermission || apk != null) "Installer" else "Mettre à jour", Modifier.focusRequester(focus), primary = true) { start() }
+                        LumioSheetButton("Plus tard") { close() }
+                    }
+                    LaunchedEffect(needsPermission, apk, error) { runCatching { focus.requestFocus() } }
                 }
             }
-            needsPermission -> Text(
-                "Autorise Lumio TV à installer des applis (« Sources inconnues ») dans la fenêtre qui s'ouvre, reviens puis choisis Installer.",
-                color = Color(0x99FFFFFF), fontSize = 16.sp
-            )
-            error != null -> Text(error!!, color = Color(0xFFFF8A80), fontSize = 16.sp)
-            apk != null -> Text("Téléchargée. Si l'installation n'a pas démarré, choisis Installer.", color = Color(0x99FFFFFF), fontSize = 16.sp)
         }
-        if (p == null) {
-            LumioSheetActions {
-                LumioSheetButton(if (needsPermission || apk != null) "Installer" else "Mettre à jour", Modifier.focusRequester(focus), primary = true) { start() }
-                LumioSheetButton("Plus tard") { close() }
+    }
+}
+
+/** Rubrique des Réglages : version installée, vérification et mise à jour à la demande. */
+@Composable
+fun LumioUpdatePane() {
+    val scope = rememberCoroutineScope()
+    val r = LumioUpdates.available
+    LaunchedEffect(Unit) { if (LumioUpdates.lastCheck == null) LumioUpdates.check(open = false) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text("Mise à jour", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text("Version installée : ${BuildConfig.VERSION_NAME}", color = Color(0x99FFFFFF), fontSize = 18.sp)
+        Spacer(Modifier.height(22.dp))
+        Text(
+            when {
+                LumioUpdates.checking -> "Recherche d'une nouvelle version…"
+                LumioUpdates.checkError != null -> LumioUpdates.checkError ?: ""
+                r != null -> "Lumio TV ${r.version} est disponible."
+                LumioUpdates.lastCheck != null -> "Lumio TV est à jour."
+                else -> ""
+            },
+            color = if (r != null) Color.White else Color(0x99FFFFFF),
+            fontSize = 20.sp,
+            fontWeight = if (r != null) FontWeight.SemiBold else FontWeight.Normal
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (r != null) LumioSheetButton("Mettre à jour", primary = true) { LumioUpdates.showing = true }
+            LumioSheetButton("Rechercher une mise à jour", enabled = !LumioUpdates.checking) {
+                scope.launch { LumioUpdates.check(open = true) }
             }
-            LaunchedEffect(needsPermission, apk, error) { runCatching { focus.requestFocus() } }
         }
     }
 }

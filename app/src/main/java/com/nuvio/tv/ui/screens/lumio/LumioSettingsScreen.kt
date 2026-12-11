@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Storage
@@ -90,7 +91,8 @@ private enum class Tab(val label: String, val icon: ImageVector, val admin: Bool
     SERVER("Serveur", Icons.Rounded.Dns, true),
     PLAYING("Lecture", Icons.Rounded.PlayCircle, true),
     AUTO("Lumio Auto", Icons.Rounded.Tune, true),
-    APP("Application", Icons.Rounded.Settings, false)
+    APP("Application", Icons.Rounded.Settings, false),
+    UPDATE("Mise à jour", Icons.Rounded.SystemUpdate, false)
 }
 
 private val Green = Color(0xFF30D158)
@@ -158,6 +160,7 @@ fun LumioSettingsScreen(
                 Tab.SERVER -> ServerPane(client)
                 Tab.PLAYING -> PlayingPane(client)
                 Tab.AUTO -> AutoPane(client)
+                Tab.UPDATE -> LumioUpdatePane()
                 Tab.APP -> Box(Modifier.fillMaxSize().padding(bottom = 24.dp)) {
                     com.nuvio.tv.ui.screens.settings.LumioSettingsContent(
                         onNavigateToCatalogOrder = onNavigateToCatalogOrder,
@@ -188,6 +191,10 @@ private fun RailItem(t: Tab, selected: Boolean, onSelect: () -> Unit) {
         Icon(t.icon, contentDescription = null, tint = c, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(14.dp))
         Text(t.label, color = c, fontSize = 18.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+        if (t == Tab.UPDATE && LumioUpdates.available != null) {
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.size(10.dp).background(Color(0xFF30D158), androidx.compose.foundation.shape.CircleShape))
+        }
     }
 }
 
