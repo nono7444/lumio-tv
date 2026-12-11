@@ -851,6 +851,8 @@ open class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
+                    // Lumio : nouvelle version publiée → proposée en un clic (téléchargement + installateur Android)
+                    if (com.nuvio.tv.lumio.LumioMode.ENABLED) com.nuvio.tv.ui.screens.lumio.LumioUpdatePrompt()
 
                     val shouldShowProfileSelection =
                         !hasSelectedProfileThisSession && (profiles.size > 1 || activeProfileHasPin)
