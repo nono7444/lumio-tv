@@ -1,5 +1,6 @@
 package com.nuvio.tv
 
+import com.nuvio.tv.owntv.stageBackground
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -1684,7 +1685,15 @@ private fun LegacySidebarScaffold(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(drawerWidth)
-                        .background(if (com.nuvio.tv.lumio.LumioMode.ENABLED) Color(0xF20E0F12) else NuvioTheme.colors.Background)
+                        .background(
+                            when {
+                                // Live TV : barre de gauche en verre sombre translucide, le fond vert de la Live TV passe dessous
+                                com.nuvio.tv.lumio.LumioMode.ENABLED && currentRoute == Screen.LumioLive.route && drawerValue != DrawerValue.Open ->
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0x99060A0C), Color(0x33060A0C)))
+                                com.nuvio.tv.lumio.LumioMode.ENABLED -> androidx.compose.ui.graphics.SolidColor(Color(0xF20E0F12))
+                                else -> androidx.compose.ui.graphics.SolidColor(NuvioTheme.colors.Background)
+                            }
+                        )
                         .padding(NuvioTheme.spacing.card.outer)
                         .selectableGroup()
                         .onPreviewKeyEvent { keyEvent ->
@@ -1867,7 +1876,9 @@ private fun LegacySidebarScaffold(
                 lumioBlurBitmap = null
             }
         }
-        Box(modifier = Modifier.fillMaxSize()) {
+        val lumioStageRoot = com.nuvio.tv.lumio.LumioMode.ENABLED && currentRoute == Screen.LumioLive.route
+        androidx.compose.runtime.SideEffect { com.nuvio.tv.lumio.LumioDrawerMenu.stageRoot = lumioStageRoot }
+        Box(modifier = Modifier.fillMaxSize().then(if (lumioStageRoot) Modifier.stageBackground() else Modifier)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

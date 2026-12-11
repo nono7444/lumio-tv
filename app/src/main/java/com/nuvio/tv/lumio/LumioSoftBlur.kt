@@ -54,4 +54,6 @@ object LumioSoftBlur {
 object LumioDrawerMenu {
     const val MORE_ROUTE = "lumio_more"
     var open by mutableStateOf(false)
+    /** Live TV affichée : le fond « Stage » est peint sous toute l'appli et la barre de gauche devient translucide. */
+    var stageRoot by mutableStateOf(false)
 }

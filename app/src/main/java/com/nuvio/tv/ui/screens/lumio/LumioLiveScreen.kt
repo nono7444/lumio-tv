@@ -158,7 +158,8 @@ private suspend fun loadChannels(context: Context, src: LiveSourceInfo, force: B
 fun LumioLiveScreen(onPlay: (LiveChannel) -> Unit) {
     // Design d'OwnTV (LumioOwnLive.kt, package owntv) : fond « Stage », liste des chaînes et scène à droite
     var matches by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    Box(modifier = Modifier.fillMaxSize().stageBackground()) {
+    // Fond « Stage » : peint sous toute l'appli (barre de gauche comprise) quand MainActivity le fait, sinon ici
+    Box(modifier = Modifier.fillMaxSize().then(if (com.nuvio.tv.lumio.LumioDrawerMenu.stageRoot) Modifier else Modifier.stageBackground())) {
         if (matches) {
             androidx.activity.compose.BackHandler { matches = false }
             Column(Modifier.fillMaxSize().padding(start = 60.mpx, end = 60.mpx, top = 50.mpx)) {
