@@ -20,6 +20,7 @@ import com.nuvio.tv.owntv.stageBackground
 import com.nuvio.tv.owntv.stageText
 import androidx.compose.foundation.layout.Spacer
 import org.json.JSONObject
+import java.net.URLEncoder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -144,28 +145,108 @@ private suspend fun loadChannels(context: Context, src: LiveSourceInfo, force: B
     val cache = liveCacheFile(context, src)
     val fresh = cache.exists() && System.currentTimeMillis() - cache.lastModified() < 6 * 3600_000
     if (fresh && !force) return@withContext cache.bufferedReader().useLines { parseM3u(it, src.id) }
-    val conn = URL(src.url).openConnection() as HttpURLConnection
-    conn.connectTimeout = 15_000
-    conn.readTimeout = 60_000
-    conn.setRequestProperty("User-Agent", "Lumio TV")
     val tmp = File(cache.path + ".part")
     try {
-        val code = conn.responseCode
-        // Jamais l'adresse dans le message : elle contient les identifiants IPTV
-        if (code !in 200..299) throw java.io.IOException("le fournisseur répond $code")
         // Lue au fil de l'eau : seules les chaînes en direct sont gardées (en mémoire et sur la box)
         val list = tmp.bufferedWriter().use { w ->
             w.write("#EXTM3U\n")
-            conn.inputStream.bufferedReader().useLines { lines ->
-                parseM3u(lines, src.id) { entry -> entry.forEach { w.write(it); w.write("\n") } }
+            val keep: (List<String>) -> Unit = { entry -> entry.forEach { w.write(it); w.write("\n") } }
+            val xt = xtreamOf(src.url)
+            // Abonnement Xtream : l'API ne renvoie que les chaînes en direct (bien plus léger que la liste complète)
+            val viaApi = xt?.let { x ->
+                runCatching { xtreamLines(x) }.getOrElse { e -> if ("limite" in (e.message ?: "")) throw e else null }
             }
+            if (viaApi != null) parseM3u(viaApi.asSequence(), src.id, keep = keep)
+            else httpGet(src.url).use { input -> input.bufferedReader().useLines { parseM3u(it, src.id, keep = keep) } }
         }
         runCatching { if (!tmp.renameTo(cache)) { tmp.copyTo(cache, overwrite = true); tmp.delete() } }
         list
     } finally {
-        conn.disconnect()
         tmp.delete()
     }
+}
+
+/** Ouvre une adresse ; jamais l'adresse dans le message d'erreur (elle contient les identifiants IPTV). */
+private fun httpGet(url: String): java.io.InputStream {
+    val conn = URL(url).openConnection() as HttpURLConnection
+    conn.connectTimeout = 15_000
+    conn.readTimeout = 60_000
+    conn.setRequestProperty("User-Agent", "Lumio TV")
+    val code = conn.responseCode
+    if (code == 429) { conn.disconnect(); throw java.io.IOException("le fournisseur limite les téléchargements de la liste (trop d'essais). Réessaie dans 15 à 30 min.") }
+    if (code !in 200..299) { conn.disconnect(); throw java.io.IOException("le fournisseur répond $code") }
+    return conn.inputStream
+}
+
+private data class Xtream(val server: String, val user: String, val pass: String)
+
+/** Lien Xtream « …/get.php?username=…&password=… » → serveur + identifiants, sinon null. */
+private fun xtreamOf(url: String): Xtream? = runCatching {
+    val u = android.net.Uri.parse(url)
+    if (!(u.path ?: "").endsWith("get.php")) return@runCatching null
+    val user = u.getQueryParameter("username") ?: return@runCatching null
+    val pass = u.getQueryParameter("password") ?: return@runCatching null
+    Xtream("${u.scheme}://${u.encodedAuthority}", user, pass)
+}.getOrNull()
+
+/** Chaînes en direct par l'API Xtream (lecture en flux, sans tout charger), écrites comme une liste M3U. */
+private fun xtreamLines(x: Xtream): List<String> {
+    val api = "${x.server}/player_api.php?username=${URLEncoder.encode(x.user, "UTF-8")}&password=${URLEncoder.encode(x.pass, "UTF-8")}"
+    val cats = HashMap<String, String>()
+    runCatching {
+        httpGet("$api&action=get_live_categories").use { input ->
+            android.util.JsonReader(input.reader()).use { r ->
+                r.beginArray()
+                while (r.hasNext()) {
+                    var id: String? = null; var name: String? = null
+                    r.beginObject()
+                    while (r.hasNext()) when (r.nextName()) {
+                        "category_id" -> id = r.nextStringOrNull()
+                        "category_name" -> name = r.nextStringOrNull()
+                        else -> r.skipValue()
+                    }
+                    r.endObject()
+                    if (id != null && name != null) cats[id] = name
+                }
+                r.endArray()
+            }
+        }
+    }
+    val out = ArrayList<String>()
+    val enc = { s: String -> URLEncoder.encode(s, "UTF-8").replace("+", "%20") }
+    httpGet("$api&action=get_live_streams").use { input ->
+        android.util.JsonReader(input.reader()).use { r ->
+            r.beginArray()
+            while (r.hasNext()) {
+                var id: String? = null; var name: String? = null; var logo: String? = null; var cat: String? = null
+                r.beginObject()
+                while (r.hasNext()) when (r.nextName()) {
+                    "stream_id" -> id = r.nextStringOrNull()
+                    "name" -> name = r.nextStringOrNull()
+                    "stream_icon" -> logo = r.nextStringOrNull()
+                    "category_id" -> cat = r.nextStringOrNull()
+                    else -> r.skipValue()
+                }
+                r.endObject()
+                if (id == null || name.isNullOrBlank()) continue
+                val group = cats[cat].orEmpty().replace("\"", "'")
+                val icon = logo.orEmpty().replace("\"", "")
+                out += "#EXTINF:-1 tvg-logo=\"$icon\" group-title=\"$group\",${name.replace("\n", " ").replace(',', '\u201A')}"
+                out += "${x.server}/live/${enc(x.user)}/${enc(x.pass)}/$id.ts"
+            }
+            r.endArray()
+        }
+    }
+    if (out.isEmpty()) throw java.io.IOException("aucune chaîne")
+    return out
+}
+
+/** Valeur texte, nombre ou null (les champs Xtream changent de type selon les fournisseurs). */
+private fun android.util.JsonReader.nextStringOrNull(): String? = when (peek()) {
+    android.util.JsonToken.NULL -> { nextNull(); null }
+    android.util.JsonToken.STRING, android.util.JsonToken.NUMBER -> nextString()
+    android.util.JsonToken.BOOLEAN -> nextBoolean().toString()
+    else -> { skipValue(); null }
 }
 
 /** Live TV : un seul onglet du menu, avec en haut « Chaînes » et « Matchs » (moins d'onglets dans la barre latérale). */
