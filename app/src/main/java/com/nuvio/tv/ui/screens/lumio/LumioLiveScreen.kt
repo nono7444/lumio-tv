@@ -81,16 +81,21 @@ internal const val ALL = "Toutes"
 private fun attr(line: String, name: String): String? =
     Regex("""$name="([^"]*)"""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
 
-/** Liste M3U étendue → chaînes en direct (les films / séries à la demande des listes Xtream sont ignorés). */
-private fun parseM3u(text: String, sourceId: String, max: Int = 30_000): List<LiveChannel> {
+/** Liste M3U étendue → chaînes en direct (les films / séries à la demande des listes Xtream sont ignorés).
+ *  Lecture ligne par ligne : les listes Xtream complètes (films + séries) dépassent la mémoire d'une box ;
+ *  [keep] reçoit seulement les lignes des chaînes en direct (pour une copie légère sur la box). */
+private fun parseM3u(lines: Sequence<String>, sourceId: String, max: Int = 30_000, keep: ((List<String>) -> Unit)? = null): List<LiveChannel> {
     val out = ArrayList<LiveChannel>()
+    val block = ArrayList<String>()
     var name: String? = null
     var logo: String? = null
     var group: String? = null
     var headers = HashMap<String, String>()
-    for (raw in text.lineSequence()) {
+    for (raw in lines) {
         val line = raw.trim()
         if (line.isEmpty()) continue
+        if (line.startsWith("#EXTINF", ignoreCase = true)) block.clear()
+        if (line.startsWith("#EXT", ignoreCase = true) && !line.startsWith("#EXTM3U", ignoreCase = true)) block += line
         when {
             line.startsWith("#EXTINF", ignoreCase = true) -> {
                 val comma = line.lastIndexOf(',')
@@ -111,9 +116,11 @@ private fun parseM3u(text: String, sourceId: String, max: Int = 30_000): List<Li
                 val n = name
                 if (n != null && !Regex("""/(movie|series)/""", RegexOption.IGNORE_CASE).containsMatchIn(line)) {
                     out += LiveChannel("$sourceId:${out.size}:$n", n, logo, group ?: "Autres", line, headers)
+                    keep?.invoke(block + line)
                     if (out.size >= max) return out
                 }
                 name = null
+                block.clear()
             }
         }
     }
@@ -129,28 +136,36 @@ private fun liveCacheFile(context: Context, src: LiveSourceInfo) =
 /** Chaînes déjà gardées sur la box (même anciennes), ou null. */
 private suspend fun cachedChannels(context: Context, src: LiveSourceInfo): Pair<List<LiveChannel>, Long>? = withContext(Dispatchers.IO) {
     val f = liveCacheFile(context, src)
-    if (!f.exists()) null else runCatching { parseM3u(f.readText(), src.id) to f.lastModified() }.getOrNull()
+    if (!f.exists()) null else runCatching { f.bufferedReader().useLines { parseM3u(it, src.id) } to f.lastModified() }.getOrNull()
 }
 
 /** Télécharge la liste (et la garde sur la box). */
 private suspend fun loadChannels(context: Context, src: LiveSourceInfo, force: Boolean): List<LiveChannel> = withContext(Dispatchers.IO) {
     val cache = liveCacheFile(context, src)
     val fresh = cache.exists() && System.currentTimeMillis() - cache.lastModified() < 6 * 3600_000
-    val text = if (fresh && !force) cache.readText() else {
-        val conn = URL(src.url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 60_000
-        conn.setRequestProperty("User-Agent", "Lumio TV")
-        val body = try {
-            val code = conn.responseCode
-            // Jamais l'adresse dans le message : elle contient les identifiants IPTV
-            if (code !in 200..299) throw java.io.IOException("le fournisseur répond $code")
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } finally { conn.disconnect() }
-        runCatching { cache.writeText(body) }
-        body
+    if (fresh && !force) return@withContext cache.bufferedReader().useLines { parseM3u(it, src.id) }
+    val conn = URL(src.url).openConnection() as HttpURLConnection
+    conn.connectTimeout = 15_000
+    conn.readTimeout = 60_000
+    conn.setRequestProperty("User-Agent", "Lumio TV")
+    val tmp = File(cache.path + ".part")
+    try {
+        val code = conn.responseCode
+        // Jamais l'adresse dans le message : elle contient les identifiants IPTV
+        if (code !in 200..299) throw java.io.IOException("le fournisseur répond $code")
+        // Lue au fil de l'eau : seules les chaînes en direct sont gardées (en mémoire et sur la box)
+        val list = tmp.bufferedWriter().use { w ->
+            w.write("#EXTM3U\n")
+            conn.inputStream.bufferedReader().useLines { lines ->
+                parseM3u(lines, src.id) { entry -> entry.forEach { w.write(it); w.write("\n") } }
+            }
+        }
+        runCatching { if (!tmp.renameTo(cache)) { tmp.copyTo(cache, overwrite = true); tmp.delete() } }
+        list
+    } finally {
+        conn.disconnect()
+        tmp.delete()
     }
-    parseM3u(text, src.id)
 }
 
 /** Live TV : un seul onglet du menu, avec en haut « Chaînes » et « Matchs » (moins d'onglets dans la barre latérale). */
