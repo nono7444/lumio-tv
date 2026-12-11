@@ -292,8 +292,8 @@ class LumioClient(private val context: Context) {
         JSONObject(call("GET", "/api/twitch/vod/" + java.net.URLEncoder.encode(id, "UTF-8") + "/play", readTimeoutMs = 30000)).getString("url")
 
     /** Programme TV d'une catégorie (« Généralistes », « Sport »…) : en cours, à suivre, images. */
-    suspend fun iptvGuide(group: String): JSONObject =
-        JSONObject(call("GET", "/api/iptv/guide?group=" + java.net.URLEncoder.encode(group, "UTF-8"), readTimeoutMs = 60000))
+    suspend fun iptvGuide(group: String, personal: Boolean = false): JSONObject =
+        JSONObject(call("GET", "/api/iptv/guide?group=" + java.net.URLEncoder.encode(group, "UTF-8") + (if (personal) "&src=perso" else ""), readTimeoutMs = 60000))
 
     /** Matchs du jour (scores, chaînes de diffusion reliées à l'IPTV du serveur). */
     suspend fun iptvMatches(): JSONObject = JSONObject(call("GET", "/api/iptv/matches", readTimeoutMs = 60000))

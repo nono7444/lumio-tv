@@ -400,7 +400,12 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) 
             }
         }
         // Programme TV (sources du serveur Lumio) et chaîne sélectionnée (affichée en grand à droite)
-        val guide = rememberLiveGuide(client, group, enabled = source?.id?.startsWith("lumio-relay") == true)
+        // Serveur Lumio, ou abonnement perso (guide xmltvfr.fr par le serveur, catégories du même tri)
+        val guide = rememberLiveGuide(
+            client, group,
+            enabled = source != null && source?.kind != "stremio",
+            personal = source?.id?.startsWith("lumio-relay") != true
+        )
         val now = rememberNow()
         var focused by remember(group) { mutableStateOf<LiveEntry?>(null) }
         val hero = focused ?: shown.firstOrNull()

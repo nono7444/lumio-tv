@@ -131,14 +131,14 @@ fun rememberNow(): Long {
  * relu toutes les 10 minutes. Vide si la source n'est pas celle du serveur (pas de guide).
  */
 @Composable
-fun rememberLiveGuide(client: LumioClient, group: String?, enabled: Boolean): Map<String, GuideChannel> {
+fun rememberLiveGuide(client: LumioClient, group: String?, enabled: Boolean, personal: Boolean = false): Map<String, GuideChannel> {
     var guide by remember { mutableStateOf<Map<String, GuideChannel>>(emptyMap()) }
-    LaunchedEffect(group, enabled) {
+    LaunchedEffect(group, enabled, personal) {
         if (!enabled) return@LaunchedEffect
         // « Toutes » et « Favoris » : les généralistes (les plus regardées)
         val g = group?.takeIf { !it.startsWith("★") && it != "Toutes" && it != "4K" } ?: "Généralistes"
         while (true) {
-            runCatching { client.iptvGuide(g) }.getOrNull()?.let { guide = guide + parseGuide(it) }
+            runCatching { client.iptvGuide(g, personal) }.getOrNull()?.let { guide = guide + parseGuide(it) }
             delay(10 * 60_000L)
         }
     }
