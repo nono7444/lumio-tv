@@ -368,7 +368,8 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val list = sources
         if (list == null) {
-            Text("Chargement…", color = NuvioTheme.colors.TextSecondary)
+            // Chargement : l'animation Lumio, sans texte
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LumioGoogleSpinner() }
             return@Column
         }
         if (list.isEmpty()) {
@@ -381,7 +382,10 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) 
         }
         val all = channels
         if (all == null) {
-            Text(error ?: "Chargement des chaînes… (la première fois peut être un peu longue)", color = NuvioTheme.colors.TextSecondary)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (error != null) Text(error!!, color = NuvioTheme.colors.TextSecondary, textAlign = TextAlign.Center)
+                else LumioGoogleSpinner()
+            }
             return@Column
         }
         val groups = remember(all, favorites) {
