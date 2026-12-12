@@ -258,6 +258,15 @@
         </activity>
 
         <profileable android:shell="true" />
+        <!-- Lumio : mise à jour dans l'appli (état de l'installation, réouverture une fois à jour) -->
+        <receiver
+            android:name=".ui.screens.lumio.LumioUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.nuvio.tv.LUMIO_UPDATE_STATUS" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

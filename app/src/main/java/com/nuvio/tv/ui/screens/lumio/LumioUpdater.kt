@@ -72,6 +72,8 @@ object LumioUpdates {
     var checking by mutableStateOf(false)
     var lastCheck by mutableStateOf<Long?>(null)
     var checkError by mutableStateOf<String?>(null)
+    /** Message d'Android si l'installation est refusée */
+    var installError by mutableStateOf<String?>(null)
 
     /** Vérifie maintenant ; [open] ouvre la fenêtre s'il y a une nouvelle version. */
     suspend fun check(open: Boolean) {
@@ -203,19 +205,15 @@ private fun install(context: Context, apk: File) {
     )
 }
 
-/** À poser une fois à la racine de l'appli : vérifie au lancement (toutes les 6 h) et affiche la fenêtre. */
+/** À poser une fois à la racine de l'appli : vérifie à chaque lancement et ouvre la fenêtre s'il y a une version. */
 @Composable
 fun LumioUpdatePrompt() {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         // APK de la mise à jour précédente : déjà installé, on libère la place
         withContext(Dispatchers.IO) { updatesDir(context).listFiles()?.forEach { it.delete() } }
-        val prefs = context.getSharedPreferences("lumio_update", Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (now - prefs.getLong("checked_at", 0) < 6 * 3600_000L) return@LaunchedEffect
-        delay(4_000) // l'appli démarre d'abord
+        delay(3_000) // l'appli démarre d'abord
         LumioUpdates.check(open = true)
-        if (LumioUpdates.checkError == null) prefs.edit().putLong("checked_at", now).apply()
     }
     val r = LumioUpdates.available
     if (LumioUpdates.showing && r != null) UpdateDialog(r) { LumioUpdates.showing = false }
@@ -232,18 +230,30 @@ private fun UpdateDialog(r: LumioRelease, onClose: () -> Unit) {
     var apk by remember { mutableStateOf<File?>(null) }
     val close = { if (progress == null) onClose() }
 
-    fun start() {
+    var installing by remember { mutableStateOf(false) }
+    fun download() {
         error = null
-        if (!canInstall(context)) { needsPermission = true; askInstallPermission(context); return }
-        needsPermission = false
-        val ready = apk
-        if (ready != null && ready.exists()) { install(context, ready); return }
         progress = 0f
         scope.launch {
             runCatching { download(context, r) { p -> progress = p } }
-                .onSuccess { f -> apk = f; progress = null; install(context, f) }
+                .onSuccess { f -> apk = f; progress = null }
                 .onFailure { e -> progress = null; error = "Téléchargement impossible : ${e.message ?: "erreur réseau"}" }
         }
+    }
+    fun relaunch() {
+        val f = apk ?: return download()
+        if (!canInstall(context)) { needsPermission = true; askInstallPermission(context); return }
+        needsPermission = false
+        installing = true
+        error = null
+        scope.launch {
+            // Android remplace l'appli puis la relance (LumioUpdateReceiver) ; sinon, l'installateur classique
+            runCatching { withContext(Dispatchers.IO) { installSession(context, f) } }
+                .onFailure { runCatching { install(context, f) }; installing = false }
+        }
+    }
+    LaunchedEffect(LumioUpdates.installError) {
+        LumioUpdates.installError?.let { error = "Installation refusée : $it"; installing = false; LumioUpdates.installError = null }
     }
 
     val focus = remember { FocusRequester() }
@@ -288,28 +298,51 @@ private fun UpdateDialog(r: LumioRelease, onClose: () -> Unit) {
                 val p = progress
                 when {
                     p != null -> {
-                        Text("Téléchargement… ${(p * 100).toInt()} %", color = Color(0x99FFFFFF), fontSize = 17.sp)
-                        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(8.dp).background(Color(0x22FFFFFF), RoundedCornerShape(4.dp))) {
-                            Box(Modifier.fillMaxWidth(p.coerceAtLeast(0.02f)).height(8.dp).background(Color.White, RoundedCornerShape(4.dp)))
+                        Text("Téléchargement ${(p * 100).toInt()} %", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(10.dp).background(Color(0x22FFFFFF), RoundedCornerShape(5.dp))) {
+                            Box(Modifier.fillMaxWidth(p.coerceAtLeast(0.02f)).height(10.dp).background(Color.White, RoundedCornerShape(5.dp)))
                         }
                     }
+                    installing -> Text("Installation… Lumio TV va se fermer puis se rouvrir à jour.", color = Color.White, fontSize = 18.sp)
                     needsPermission -> Text(
-                        "Autorise Lumio TV à installer des applis dans la fenêtre qui s'ouvre, reviens, puis choisis Installer.",
+                        "Autorise Lumio TV à installer des applis dans la fenêtre qui s'ouvre, reviens, puis choisis « Relancer l'application ».",
                         color = Color(0x99FFFFFF), fontSize = 17.sp
                     )
                     error != null -> Text(error ?: "", color = Color(0xFFFF8A80), fontSize = 17.sp)
-                    apk != null -> Text("Téléchargée. Si l'installation n'a pas démarré, choisis Installer.", color = Color(0x99FFFFFF), fontSize = 17.sp)
+                    apk != null -> Text("Mise à jour téléchargée. Relance l'application pour l'installer.", color = Color.White, fontSize = 18.sp)
                 }
-                if (p == null) {
-                    if (needsPermission || error != null || apk != null) Spacer(Modifier.height(18.dp))
+                if (p == null && !installing) {
+                    Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        LumioSheetButton(if (needsPermission || apk != null) "Installer" else "Mettre à jour", Modifier.focusRequester(focus), primary = true) { start() }
+                        if (apk != null) LumioSheetButton("Relancer l'application", Modifier.focusRequester(focus), primary = true) { relaunch() }
+                        else LumioSheetButton("Installer la mise à jour", Modifier.focusRequester(focus), primary = true) { download() }
                         LumioSheetButton("Plus tard") { close() }
                     }
                     LaunchedEffect(needsPermission, apk, error) { runCatching { focus.requestFocus() } }
                 }
             }
         }
+    }
+}
+
+/** Installe l'APK par une session Android : une fois l'appli devenue sa propre source d'installation, la mise à jour
+ *  se fait sans écran de confirmation (Android 12+) ; sinon Android affiche « Installer » (LumioUpdateReceiver). */
+private fun installSession(context: Context, apk: File) {
+    val pi = context.packageManager.packageInstaller
+    val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+        setAppPackageName(context.packageName)
+        setSize(apk.length())
+        if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+    }
+    val id = pi.createSession(params)
+    pi.openSession(id).use { session ->
+        session.openWrite("lumio-tv", 0, apk.length()).use { out ->
+            apk.inputStream().use { it.copyTo(out) }
+            session.fsync(out)
+        }
+        val intent = Intent(context, LumioUpdateReceiver::class.java).setAction(LumioUpdateReceiver.ACTION_STATUS)
+        val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+        session.commit(android.app.PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
     }
 }
 
