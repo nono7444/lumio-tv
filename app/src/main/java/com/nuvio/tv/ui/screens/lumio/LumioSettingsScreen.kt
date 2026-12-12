@@ -57,6 +57,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +85,7 @@ import org.json.JSONObject
 
 private enum class Tab(val label: String, val icon: ImageVector, val admin: Boolean) {
     PERF("Performance", Icons.Rounded.Speed, true),
+    UPDATE("Mise à jour", Icons.Rounded.SystemUpdate, false),
     DEMANDES("Demandes", Icons.Rounded.Inbox, true),
     PROPOSALS("Propositions", Icons.Rounded.AutoAwesome, true),
     SEED("Seed", Icons.Rounded.Upload, true),
@@ -91,8 +94,7 @@ private enum class Tab(val label: String, val icon: ImageVector, val admin: Bool
     SERVER("Serveur", Icons.Rounded.Dns, true),
     PLAYING("Lecture", Icons.Rounded.PlayCircle, true),
     AUTO("Lumio Auto", Icons.Rounded.Tune, true),
-    APP("Application", Icons.Rounded.Settings, false),
-    UPDATE("Mise à jour", Icons.Rounded.SystemUpdate, false)
+    APP("Application", Icons.Rounded.Settings, false)
 }
 
 private val Green = Color(0xFF30D158)
@@ -144,7 +146,8 @@ fun LumioSettingsScreen(
 
     Row(Modifier.fillMaxSize().padding(start = 48.dp, top = 28.dp, end = 40.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         // Rubriques : la rubrique sélectionnée s'affiche dès qu'on passe dessus
-        Column(Modifier.width(270.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Liste des rubriques qui défile (l'admin en a plus qu'il n'en tient à l'écran : « Mise à jour » était caché en bas)
+        Column(Modifier.width(270.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Réglages", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 12.dp, bottom = 14.dp))
             if (admin == null) LumioGoogleSpinner(size = 26.dp, stroke = 3.dp)
             tabs.forEach { t -> RailItem(t, t == tab) { current = t.name } }
