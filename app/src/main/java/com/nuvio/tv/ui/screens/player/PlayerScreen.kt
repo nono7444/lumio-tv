@@ -1482,8 +1482,21 @@ fun PlayerScreen(
             modifier = playerControlsDim
         )
 
+        // Lumio : la puce vidéo de la box refuse le flux (HEVC en direct sur Chromecast…) → bascule toute seule
+        // sur le lecteur MPV (décodage logiciel), sans attendre qu'on appuie sur « Passer au lecteur MPV »
+        val lumioDecodeError = uiState.error?.let { e ->
+            e.contains("DECODING_FAILED", true) || e.contains("DECODER_INIT_FAILED", true) ||
+                e.contains("DECODING_FORMAT", true) || e.contains("MediaCodecVideoRenderer", true)
+        } == true
+        val lumioCanMpv = uiState.showSwitchToMpvErrorAction && uiState.internalPlayerEngine != InternalPlayerEngine.MVP_PLAYER
+        LaunchedEffect(lumioDecodeError, lumioCanMpv) {
+            if (com.nuvio.tv.lumio.LumioMode.ENABLED && lumioDecodeError && lumioCanMpv) {
+                viewModel.onEvent(PlayerEvent.OnSwitchToMpvPlayer)
+            }
+        }
+
         // Error state
-        if (uiState.error != null) {
+        if (uiState.error != null && !(com.nuvio.tv.lumio.LumioMode.ENABLED && lumioDecodeError && lumioCanMpv)) {
             ErrorOverlay(
                 message = uiState.error!!,
                 showSwitchToMpvAction = uiState.showSwitchToMpvErrorAction &&
