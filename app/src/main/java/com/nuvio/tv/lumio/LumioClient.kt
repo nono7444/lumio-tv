@@ -287,6 +287,15 @@ class LumioClient(private val context: Context) {
     suspend fun twitchLiveUrl(login: String): String =
         JSONObject(call("GET", "/api/twitch/live/" + java.net.URLEncoder.encode(login, "UTF-8") + "/play", readTimeoutMs = 30000)).getString("url")
 
+    /** Twitch (admin) : lives du moment (en français si [fr]), d'une catégorie si [game]. */
+    suspend fun twitchBrowse(game: String?, fr: Boolean): JSONObject {
+        val q = listOfNotNull(game?.let { "game=" + java.net.URLEncoder.encode(it, "UTF-8") }, if (fr) "fr=1" else null).joinToString("&")
+        return JSONObject(call("GET", "/api/twitch/browse" + (if (q.isNotEmpty()) "?$q" else ""), readTimeoutMs = 30000))
+    }
+
+    /** Twitch (admin) : catégories les plus regardées (jaquette, nom français, spectateurs). */
+    suspend fun twitchGames(): JSONObject = JSONObject(call("GET", "/api/twitch/games", readTimeoutMs = 30000))
+
     /** Twitch (admin) : adresse d'une rediffusion. */
     suspend fun twitchVodUrl(id: String): String =
         JSONObject(call("GET", "/api/twitch/vod/" + java.net.URLEncoder.encode(id, "UTF-8") + "/play", readTimeoutMs = 30000)).getString("url")
