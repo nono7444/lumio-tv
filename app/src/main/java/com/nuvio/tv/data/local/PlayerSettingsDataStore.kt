@@ -1069,8 +1069,9 @@ class PlayerSettingsDataStore @Inject constructor(
                 frameRateMatchingMode = prefs[frameRateMatchingModeKey]?.let {
                     runCatching { FrameRateMatchingMode.valueOf(it) }.getOrNull()
                 } ?: if (prefs[frameRateMatchingKey] == true) FrameRateMatchingMode.START_STOP
-                    // Lumio : désactivé par défaut (le changement de mode coupe l'image 1 à 2 s) ; réglage dans Réglages → Application
-                    else FrameRateMatchingMode.OFF,
+                    // Lumio : activé par défaut — un film en 24 i/s sur une TV en 60 Hz donne des micro-saccades dans les
+                    // mouvements de caméra. Le noir de 1 à 2 s du changement de mode tombe pendant l'intro Lumio.
+                    else if (com.nuvio.tv.lumio.LumioMode.ENABLED) FrameRateMatchingMode.START_STOP else FrameRateMatchingMode.OFF,
                 // Lumio : un film 4K fait passer la TV en 4K, même si la box est réglée en 1080p
                 resolutionMatchingEnabled = prefs[resolutionMatchingEnabledKey] ?: com.nuvio.tv.lumio.LumioMode.ENABLED,
                 streamAutoPlayMode = prefs[streamAutoPlayModeKey]?.let {
