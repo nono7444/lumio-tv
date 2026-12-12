@@ -131,13 +131,22 @@ private fun parseM3u(lines: Sequence<String>, sourceId: String, max: Int = 30_00
 private fun isFrench(group: String) = Regex("""\b(fr|france|français|french)\b""", RegexOption.IGNORE_CASE).containsMatchIn(group)
 
 /** Liste gardée sur la box (dossier des fichiers, pas le cache vidé par Android) : affichée tout de suite au lancement. */
+// Le « ?v=… » que le serveur ajoute (sa version, la vérification de la nuit) ne change pas de fichier :
+// sinon chaque mise à jour du serveur effaçait la liste gardée et la Live TV rechargeait tout
+private fun liveCacheKey(url: String) = url.replace(Regex("[?&]v=[^&]*"), "")
 private fun liveCacheFile(context: Context, src: LiveSourceInfo) =
-    File(context.filesDir, "live2-${src.id.ifBlank { "x" }}-${src.url.hashCode()}.m3u")
+    File(context.filesDir, "live3-${src.id.ifBlank { "x" }}-${liveCacheKey(src.url).hashCode()}.m3u")
+/** Adresse exacte de la dernière liste gardée : si elle a changé (nouvelle version), on rafraîchit derrière. */
+private fun liveCacheUrlFile(context: Context, src: LiveSourceInfo) = File(liveCacheFile(context, src).path + ".url")
 
 /** Chaînes déjà gardées sur la box (même anciennes), ou null. */
 private suspend fun cachedChannels(context: Context, src: LiveSourceInfo): Pair<List<LiveChannel>, Long>? = withContext(Dispatchers.IO) {
     val f = liveCacheFile(context, src)
-    if (!f.exists()) null else runCatching { f.bufferedReader().useLines { parseM3u(it, src.id) } to f.lastModified() }.getOrNull()
+    if (!f.exists()) null else runCatching {
+        // Version de la liste changée côté serveur : gardée quand même (affichée tout de suite), mais vue comme ancienne
+        val same = runCatching { liveCacheUrlFile(context, src).readText() == src.url }.getOrDefault(false)
+        f.bufferedReader().useLines { parseM3u(it, src.id) } to (if (same) f.lastModified() else 0L)
+    }.getOrNull()
 }
 
 /** Télécharge la liste (et la garde sur la box). */
@@ -160,6 +169,7 @@ private suspend fun loadChannels(context: Context, src: LiveSourceInfo, force: B
             else httpGet(src.url).use { input -> input.bufferedReader().useLines { parseM3u(it, src.id, keep = keep) } }
         }
         runCatching { if (!tmp.renameTo(cache)) { tmp.copyTo(cache, overwrite = true); tmp.delete() } }
+        runCatching { liveCacheUrlFile(context, src).writeText(src.url) }
         list
     } finally {
         tmp.delete()
@@ -369,7 +379,7 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) 
         val list = sources
         if (list == null) {
             // Chargement : l'animation Lumio, sans texte
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LumioLoadingBar() }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LumioLoadingBar(color = com.nuvio.tv.owntv.stageAccent.accent, glow = com.nuvio.tv.owntv.stageAccent.focus, track = com.nuvio.tv.owntv.StageColors.ControlFill) }
             return@Column
         }
         if (list.isEmpty()) {
@@ -384,7 +394,7 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) 
         if (all == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (error != null) Text(error!!, color = NuvioTheme.colors.TextSecondary, textAlign = TextAlign.Center)
-                else LumioLoadingBar()
+                else LumioLoadingBar(color = com.nuvio.tv.owntv.stageAccent.accent, glow = com.nuvio.tv.owntv.stageAccent.focus, track = com.nuvio.tv.owntv.StageColors.ControlFill)
             }
             return@Column
         }

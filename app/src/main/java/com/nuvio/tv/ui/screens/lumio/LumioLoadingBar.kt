@@ -23,7 +23,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun LumioLoadingBar(width: Dp = 260.dp, height: Dp = 4.dp) {
+fun LumioLoadingBar(
+    width: Dp = 320.dp,
+    height: Dp = 6.dp,
+    color: Color = Color.White,
+    glow: Color = color,
+    track: Color = Color.White.copy(alpha = 0.10f)
+) {
     val t = rememberInfiniteTransition(label = "lumio-bar")
     val p by t.animateFloat(
         initialValue = 0f,
@@ -33,12 +39,19 @@ fun LumioLoadingBar(width: Dp = 260.dp, height: Dp = 4.dp) {
     )
     Canvas(Modifier.width(width).height(height)) {
         val r = CornerRadius(size.height / 2, size.height / 2)
-        drawRoundRect(Color.White.copy(alpha = 0.15f), cornerRadius = r)
+        drawRoundRect(track, cornerRadius = r)
         // Segment de 35 % de la piste, qui entre par la gauche et sort par la droite
         val seg = size.width * 0.35f
         val x = -seg + (size.width + seg) * p
         val left = x.coerceAtLeast(0f)
         val right = (x + seg).coerceAtMost(size.width)
-        if (right > left) drawRoundRect(Color.White, topLeft = Offset(left, 0f), size = Size(right - left, size.height), cornerRadius = r)
+        if (right > left) {
+            // Halo doux sous le segment, puis le segment en dégradé (couleur → reflet clair)
+            drawRoundRect(color.copy(alpha = 0.25f), topLeft = Offset(left - 4f, -size.height), size = Size(right - left + 8f, size.height * 3), cornerRadius = CornerRadius(size.height * 1.5f, size.height * 1.5f))
+            drawRoundRect(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(color, glow), startX = left, endX = right),
+                topLeft = Offset(left, 0f), size = Size(right - left, size.height), cornerRadius = r
+            )
+        }
     }
 }
