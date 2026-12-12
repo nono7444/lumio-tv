@@ -317,7 +317,10 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             val wasRememberingAudioDelayPerDevice = rememberAudioDelayPerDeviceEnabled
             rememberAudioDelayPerDeviceEnabled = settings.rememberAudioDelayPerDevice
             val resolvedInternalPlayerEngine =
-                runtimeInternalPlayerEngineOverride ?: resolvedAutoPlayerEngine ?: settings.internalPlayerEngine
+                runtimeInternalPlayerEngineOverride ?: resolvedAutoPlayerEngine
+                    // Lumio : Live TV sur MPV (voir PlayerRuntimeControllerInitialization)
+                    ?: if (com.nuvio.tv.lumio.LumioMode.ENABLED && streamName == "Live TV") InternalPlayerEngine.MVP_PLAYER
+                    else settings.internalPlayerEngine
             val resolvedAudioAmplificationDb = when {
                 !hasInitializedAudioAmplificationForSession -> {
                     hasInitializedAudioAmplificationForSession = true

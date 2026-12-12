@@ -242,7 +242,11 @@ internal fun PlayerRuntimeController.initializePlayer(
             mpvHi10pGnextSoftwareFallbackEnabledSetting =
                 playerSettings.mpvHi10pGnextSoftwareFallbackEnabled
             mpvHardwareDecodeModeSetting = playerSettings.mpvHardwareDecodeMode
-            var effectiveInternalPlayerEngine = overrideInternalPlayerEngine ?: playerSettings.internalPlayerEngine
+            // Lumio : la Live TV démarre directement sur MPV (flux IPTV en HEVC / MPEG-TS que la puce de certaines box
+            // refuse) ; films et séries gardent le réglage (ExoPlayer : HDR, Dolby Vision, passthrough)
+            val lumioLiveTv = com.nuvio.tv.lumio.LumioMode.ENABLED && streamName == "Live TV"
+            var effectiveInternalPlayerEngine = overrideInternalPlayerEngine
+                ?: if (lumioLiveTv) InternalPlayerEngine.MVP_PLAYER else playerSettings.internalPlayerEngine
             if (effectiveInternalPlayerEngine == InternalPlayerEngine.AUTO) {
                 effectiveInternalPlayerEngine = resolveAutoInternalPlayerEngine()
             }
