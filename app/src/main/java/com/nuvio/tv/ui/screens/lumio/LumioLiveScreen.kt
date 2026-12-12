@@ -369,7 +369,7 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) 
         val list = sources
         if (list == null) {
             // Chargement : l'animation Lumio, sans texte
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LumioGoogleSpinner() }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LumioLoadingBar() }
             return@Column
         }
         if (list.isEmpty()) {
@@ -384,7 +384,7 @@ private fun LumioChannels(onPlay: (LiveChannel) -> Unit, onMatches: () -> Unit) 
         if (all == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (error != null) Text(error!!, color = NuvioTheme.colors.TextSecondary, textAlign = TextAlign.Center)
-                else LumioGoogleSpinner()
+                else LumioLoadingBar()
             }
             return@Column
         }

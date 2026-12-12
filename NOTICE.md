@@ -109,4 +109,4 @@ Le code source complet est disponible dans ce dépôt, conformément à la GPL v
 - Programme TV des abonnements perso (11 déc. 2026) : la Live TV demande le guide au serveur Lumio aussi pour une source perso (/api/iptv/guide?src=perso : guide xmltvfr.fr + images) (LumioLiveGuide.kt, LumioLiveScreen.kt, LumioClient.kt) — code original Lumio.
 - Lecteur (12 déc. 2026) : quand la puce vidéo de la box refuse un flux (erreur de décodage, ex. chaîne HEVC sur Chromecast), Lumio TV passe tout seul au lecteur MPV au lieu d'afficher l'erreur (PlayerScreen.kt) — code original Lumio.
 - Live TV sur MPV (12 déc. 2026) : les chaînes de la Live TV (et des Matchs) démarrent directement avec le lecteur MPV ; films et séries gardent ExoPlayer (PlayerRuntimeControllerInitialization.kt, PlayerRuntimeControllerObservers.kt) — code original Lumio.
-- Live TV (12 déc. 2026) : chargement des chaînes affiché avec l'animation Lumio (LumioGoogleSpinner) au lieu d'un texte (LumioLiveScreen.kt) — code original Lumio.
+- Live TV (12 déc. 2026) : chargement des chaînes affiché avec une barre de chargement simple au lieu d'un texte (LumioLoadingBar.kt, LumioLiveScreen.kt) — code original Lumio.
