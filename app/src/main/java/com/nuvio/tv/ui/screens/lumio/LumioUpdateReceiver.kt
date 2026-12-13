@@ -16,9 +16,11 @@ class LumioUpdateReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            // Pas de CLEAR_TASK : si Lumio TV a déjà été rouvert (par toi ou par Android), on le ramène devant
+            // au lieu de le fermer et de le relancer une 2e fois (double écran noir).
             Intent.ACTION_MY_PACKAGE_REPLACED -> runCatching {
                 context.packageManager.getLaunchIntentForPackage(context.packageName)
-                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                     ?.let { context.startActivity(it) }
             }
             ACTION_STATUS -> when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
