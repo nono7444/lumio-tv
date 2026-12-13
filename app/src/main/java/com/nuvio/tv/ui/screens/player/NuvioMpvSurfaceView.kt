@@ -768,6 +768,15 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         mpv.setOptionString("input-default-bindings", "yes")
         mpv.setOptionString("demuxer-max-bytes", "${64 * 1024 * 1024}")
         mpv.setOptionString("demuxer-max-back-bytes", "${64 * 1024 * 1024}")
+        // Lumio : réserve pour la TV en direct. Un flux live arrive en temps réel : sans avance, la moindre baisse
+        // du fournisseur ou du VPN fait « charger ». On attend 4 s de vidéo avant de démarrer et après une coupure,
+        // puis on garde jusqu'à 30 s d'avance ; le flux se reconnecte tout seul s'il est coupé.
+        mpv.setOptionString("cache", "yes")
+        mpv.setOptionString("cache-secs", "30")
+        mpv.setOptionString("demuxer-readahead-secs", "20")
+        mpv.setOptionString("cache-pause-initial", "yes")
+        mpv.setOptionString("cache-pause-wait", "4")
+        mpv.setOptionString("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5")
         mpv.setOptionString("keep-open", "yes")
         mpv.setOptionString("softvol", "yes")
         mpv.setOptionString("volume-max", MPV_MAX_VOLUME_PERCENT.toInt().toString())
