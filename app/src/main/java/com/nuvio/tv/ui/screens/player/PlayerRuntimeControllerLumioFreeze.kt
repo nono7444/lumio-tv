@@ -23,7 +23,16 @@ private const val FREEZE_WINDOW_MS = 10 * 60_000L // gels comptés sur 10 min
 /** Ce qui est en lecture, pour les erreurs envoyées au serveur Lumio (pas d'adresse : elle peut contenir des clés). */
 internal fun PlayerRuntimeController.lumioErrorContext(): Map<String, Any?> {
     val st = _uiState.value
+    // Film / série concerné : identifiant TMDB (session Lumio ou « tmdb:123 ») et image, pour l'affiche dans les rapports
+    val sess = com.nuvio.tv.lumio.LumioStreamSession.byUrl[currentStreamUrl]
+    val tmdbId = sess?.tmdbId ?: contentId?.let { Regex("""^tmdb:(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+    val media = sess?.type ?: when (contentType?.lowercase()) { "movie" -> "movie"; "series", "tv" -> "tv"; else -> null }
+    val image = listOf(poster, backdrop, st.backdrop).firstOrNull { it != null && it.startsWith("http") && !it.contains('?') }
     return mapOf(
+        "tmdbId" to tmdbId,
+        "imdb" to contentId?.takeIf { it.startsWith("tt") }?.substringBefore(':'),
+        "media" to media,
+        "image" to image,
         "titre" to (st.contentName ?: st.title),
         "episode" to if (st.currentSeason != null && st.currentEpisode != null) "S${st.currentSeason}E${st.currentEpisode}" else null,
         "lecteur" to if (isUsingMpvEngine()) "MPV" else "ExoPlayer",
