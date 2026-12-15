@@ -88,6 +88,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         MemoryBudget.init(this)
         super.onCreate()
         SentryInitializer.start(this, sentrySettingsDataStore)
+        // Lumio : plantages et erreurs de lecture → serveur Lumio (Profil → Serveur → Erreurs des applis)
+        com.nuvio.tv.lumio.LumioErrors.install(this)
         PluginRuntimeHooks.onApplicationCreate(this)
         androidTvChannelSyncService.start()
         serverUserStateProjection.start()

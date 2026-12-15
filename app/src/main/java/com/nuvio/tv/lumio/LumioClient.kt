@@ -521,6 +521,11 @@ class LumioClient(private val context: Context) {
         call("POST", "/api/watch/progress", body)
     }
 
+    /** Erreurs Lumio : une erreur de Lumio TV envoyée au serveur (voir LumioErrors). */
+    suspend fun reportError(body: JSONObject) {
+        call("POST", "/api/errors", body)
+    }
+
     /** Où en est ce titre / cet épisode (position gardée par le serveur, Jellyfin compris), en ms. 0 = depuis le début. */
     suspend fun watchPosition(type: String, tmdbId: Int, season: Int?, episode: Int?): Long {
         val q = StringBuilder("/api/watch/progress?type=$type&tmdbId=$tmdbId")

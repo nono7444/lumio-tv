@@ -20,6 +20,18 @@ private const val FREEZE_MS = 3_000L             // images arrêtées alors que 
 private const val FREEZE_GRACE_MS = 12_000L      // démarrage, changement de fréquence d'image
 private const val FREEZE_WINDOW_MS = 10 * 60_000L // gels comptés sur 10 min
 
+/** Ce qui est en lecture, pour les erreurs envoyées au serveur Lumio (pas d'adresse : elle peut contenir des clés). */
+internal fun PlayerRuntimeController.lumioErrorContext(): Map<String, Any?> {
+    val st = _uiState.value
+    return mapOf(
+        "titre" to (st.contentName ?: st.title),
+        "episode" to if (st.currentSeason != null && st.currentEpisode != null) "S${st.currentSeason}E${st.currentEpisode}" else null,
+        "lecteur" to if (isUsingMpvEngine()) "MPV" else "ExoPlayer",
+        "position" to "${(_exoPlayer?.currentPosition ?: 0L) / 1000}s",
+        "live" to if (isLumioLiveStream()) "oui" else null,
+    )
+}
+
 @OptIn(UnstableApi::class)
 internal fun PlayerRuntimeController.startLumioFreezeWatchdog() {
     scope.launch {
@@ -30,9 +42,16 @@ internal fun PlayerRuntimeController.startLumioFreezeWatchdog() {
         val freezes = ArrayDeque<Long>()
         var switched = false
         var lastPlayer: Player? = null
+        var lastError: String? = null
         while (isActive) {
             delay(FREEZE_POLL_MS)
             val now = System.currentTimeMillis()
+            // Erreur de lecture affichée (ExoPlayer ou MPV) → envoyée une fois au serveur Lumio
+            val shownError = _uiState.value.error
+            if (shownError != null && shownError != lastError) {
+                com.nuvio.tv.lumio.LumioErrors.report("player", shownError, _exoPlayer?.playerError, lumioErrorContext())
+            }
+            lastError = shownError
             val exo = if (isUsingMpvEngine()) null else _exoPlayer
             // Live TV : son propre garde-fou ; MPV, tunnel (compteurs d'images muets) : rien à faire
             if (exo == null || isLumioLiveStream() || _uiState.value.tunnelingEnabled) {
@@ -54,6 +73,15 @@ internal fun PlayerRuntimeController.startLumioFreezeWatchdog() {
             while (freezes.isNotEmpty() && now - freezes.first() > FREEZE_WINDOW_MS) freezes.removeFirst()
             freezes.addLast(now)
             Log.w(PlayerRuntimeController.TAG, "LUMIO_FREEZE: image figée à ${pos / 1000}s (gel n°${freezes.size})")
+            com.nuvio.tv.lumio.LumioErrors.report(
+                "freeze",
+                "Image figée, son qui continue",
+                context = lumioErrorContext() + mapOf(
+                    "gel" to "n°${freezes.size} en 10 min",
+                    "remède" to if (freezes.size >= 3 && !switched) "passage à MPV" else "saut sur place",
+                    "vidéo" to exo.videoFormat?.let { f -> "${f.sampleMimeType} ${f.width}x${f.height} ${f.frameRate.toInt()} i/s" },
+                ),
+            )
             if (freezes.size >= 3 && !switched) {
                 // Gels répétés sur ce fichier : MPV le lit souvent mieux
                 switched = true
