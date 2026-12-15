@@ -71,6 +71,14 @@ object LumioStreamSession {
         scope.launch { runCatching { LumioClient.get(app).watchProgress(s, positionMs, durationMs) } }
     }
 }
+/**
+ * Reprise entre appareils : position gardée par le serveur Lumio (regardé sur le téléphone ou une autre TV),
+ * posée avant d'ouvrir le lecteur et lue au démarrage de la lecture (en ms, par adresse du flux).
+ */
+object LumioResume {
+    val byUrl = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun get(url: String): Long = byUrl[url] ?: 0L
+}
 /** Ouvre le lecteur depuis un bouton Lumio (branché par la navigation). */
 object LumioPlayBus {
     @Volatile var navigate: ((String) -> Unit)? = null
@@ -511,6 +519,14 @@ class LumioClient(private val context: Context) {
         if (s.season != null) body.put("season", s.season)
         if (s.episode != null) body.put("episode", s.episode)
         call("POST", "/api/watch/progress", body)
+    }
+
+    /** Où en est ce titre / cet épisode (position gardée par le serveur, Jellyfin compris), en ms. 0 = depuis le début. */
+    suspend fun watchPosition(type: String, tmdbId: Int, season: Int?, episode: Int?): Long {
+        val q = StringBuilder("/api/watch/progress?type=$type&tmdbId=$tmdbId")
+        if (season != null) q.append("&season=$season")
+        if (episode != null) q.append("&episode=$episode")
+        return (JSONObject(call("GET", q.toString())).optDouble("position", 0.0) * 1000).toLong().coerceAtLeast(0L)
     }
 
     /** Admin, bouton « DL » : téléchargement direct par Lumio Secour (meilleur fichier, AllDebrid, disques). */

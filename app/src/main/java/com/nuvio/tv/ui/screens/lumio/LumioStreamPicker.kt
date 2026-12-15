@@ -1,7 +1,7 @@
 package com.nuvio.tv.ui.screens.lumio
 
-// Lumio TV (compte admin) : « Streaming » → fenêtre 1080p / 4K → liste des sources (TorBox, AllDebrid, sites WAStream)
-// → un clic lance la lecture. Pareil pour un épisode de série. La fenêtre est affichée au-dessus de tout (NavHost).
+// Lumio TV (compte admin) : « Streaming » → fenêtre 1080p / 4K → le meilleur lien est lancé tout seul
+// (IPTV d'abord, puis TorBox / AllDebrid / WAStream ; le suivant si un lien ne répond pas), reprise là où on s'était arrêté. Pareil pour un épisode de série. La fenêtre est affichée au-dessus de tout (NavHost).
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -90,66 +90,62 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
     val req = LumioStreamPicker.request ?: return
     val context = LocalContext.current
     val client = remember { LumioClient.get(context) }
-    val scope = rememberCoroutineScope()
-    // Dernière qualité choisie, retenue : la fenêtre passe directement aux sources (sauf si « Lire » depuis le serveur est possible)
+    // Dernière qualité choisie : déjà sélectionnée à l'ouverture (un seul « OK »)
     val prefs = remember { context.getSharedPreferences("lumio_stream_picker", android.content.Context.MODE_PRIVATE) }
-    var quality by remember(req) {
-        mutableStateOf<Int?>(if (req.onServer == null) prefs.getInt("quality", 0).takeIf { it == 1080 || it == 2160 } else null)
-    }
+    val lastQuality = remember { prefs.getInt("quality", 1080) }
+    var quality by remember(req) { mutableStateOf<Int?>(null) }
     val pickQuality: (Int) -> Unit = { q -> prefs.edit().putInt("quality", q).apply(); quality = q }
-    var sources by remember(req) { mutableStateOf<List<LumioStreamSource>?>(null) }
     var error by remember(req) { mutableStateOf<String?>(null) }
-    var opening by remember(req) { mutableStateOf<String?>(null) }
+    var step by remember(req) { mutableStateOf<String?>(null) }
     val close = { LumioStreamPicker.request = null }
     val label = if (req.type == "tv" && req.season != null) "${req.title} · S${req.season}E${req.episode}" else req.title
 
+    // Pas de liste de liens : on prend le meilleur (IPTV d'abord, puis le premier), et le suivant s'il ne répond pas
     LaunchedEffect(quality) {
         val q = quality ?: return@LaunchedEffect
-        sources = null
         error = null
-        runCatching { client.watchList(req, q) }
-            .onSuccess { (list, why) ->
-                val auto = list.firstOrNull { it.autoplay }
-                if (auto != null) {
-                    // Abonnement IPTV : lecture directe
-                    opening = "IPTV"
-                    // À la maison : lu directement sur le serveur, sans passer par internet
-                    runCatching { client.watchPick(auto.id).let { u -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.nuvio.tv.lumio.LumioLan.rewrite(u) } } }
-                        .onSuccess { url -> close(); onPlay(url, label) }
-                        .onFailure { opening = null; sources = list; error = it.message ?: "IPTV indisponible" }
-                    return@onSuccess
-                }
-                sources = list; if (list.isEmpty()) error = why ?: "Aucune source en ${if (q == 2160) "4K" else "1080p"} pour l'instant"
+        step = "Recherche du meilleur lien en ${if (q == 2160) "4K" else "1080p"}…"
+        val (list, why) = runCatching { client.watchList(req, q) }.getOrElse {
+            step = null; error = it.message ?: "Recherche impossible"; return@LaunchedEffect
+        }
+        if (list.isEmpty()) { step = null; error = why ?: "Aucune source en ${if (q == 2160) "4K" else "1080p"} pour l'instant"; return@LaunchedEffect }
+        val ordered = list.filter { it.autoplay } + list.filterNot { it.autoplay }
+        // Où on s'était arrêté (téléphone, autre TV, Jellyfin)
+        val resumeMs = req.tmdbId?.let { id -> runCatching { client.watchPosition(req.type, id, req.season, req.episode) }.getOrDefault(0L) } ?: 0L
+        var lastError: String? = null
+        for (s in ordered.take(6)) {
+            step = "Ouverture : ${if (s.autoplay) "IPTV" else (s.via ?: s.service)}…"
+            val url = runCatching {
+                client.watchPick(s.id).let { u -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.nuvio.tv.lumio.LumioLan.rewrite(u) } }
+            }.getOrElse { lastError = it.message; null } ?: continue
+            // Position envoyée au serveur pendant la lecture → reprise sur le téléphone
+            val id = req.tmdbId
+            if (id != null) {
+                val sess = com.nuvio.tv.lumio.LumioStreamSession.Session(url, req.type, id, req.season, req.episode, req.title)
+                com.nuvio.tv.lumio.LumioStreamSession.byUrl[url] = sess
+                com.nuvio.tv.lumio.LumioStreamSession.current = sess
             }
-            .onFailure { error = it.message ?: "Recherche impossible" }
+            if (resumeMs > 0L) com.nuvio.tv.lumio.LumioResume.byUrl[url] = resumeMs
+            close(); onPlay(url, label)
+            return@LaunchedEffect
+        }
+        step = null
+        error = lastError ?: "Aucun lien ne répond pour l'instant"
     }
 
-    val qLabel = if (quality == 2160) "4K" else "1080p"
     LumioSheet(
         onDismiss = close,
         title = label,
         subtitle = when {
             quality == null -> "Choisis la qualité"
-            opening != null -> "Ouverture : $opening…"
-            sources == null && error == null -> "Recherche en $qLabel dans les caches et sur les sites…"
-            error != null -> "Streaming $qLabel"
-            else -> {
-                val n = sources.orEmpty().size
-                // Ce qu'a donné l'abonnement IPTV (cherché en premier)
-                val iptv = when (client.lastIptvNote) {
-                    "absent" -> " · pas dans ton IPTV"
-                    "loading" -> " · catalogue IPTV en chargement"
-                    "busy" -> " · IPTV occupée (Live TV)"
-                    else -> ""
-                }
-                "Streaming $qLabel · $n source${if (n > 1) "s" else ""}$iptv"
-            }
+            error != null -> "Streaming ${if (quality == 2160) "4K" else "1080p"}"
+            else -> step ?: "Préparation…"
         }
     ) {
         val first = remember { FocusRequester() }
         when {
             quality == null -> {
-                // Étape 1 : la qualité (et « Lire » quand le titre est déjà sur le serveur)
+                // La qualité (et « Lire » quand le titre est déjà sur le serveur) ; la dernière choisie a le focus
                 LaunchedEffect(Unit) { delay(120); runCatching { first.requestFocus() } }
                 val server = req.onServer
                 if (server != null) {
@@ -165,64 +161,28 @@ fun LumioStreamPickerHost(onPlay: (url: String, title: String) -> Unit) {
                     title = "Streaming 1080p",
                     detail = "Démarre vite",
                     icon = androidx.compose.material.icons.Icons.Rounded.Cloud,
-                    modifier = if (server == null) Modifier.focusRequester(first) else Modifier
+                    modifier = if (server == null && lastQuality != 2160) Modifier.focusRequester(first) else Modifier
                 ) { pickQuality(1080) }
                 LumioOption(
                     title = "Streaming 4K",
                     detail = "Meilleure image, plus lourd",
-                    icon = androidx.compose.material.icons.Icons.Rounded.HighQuality
+                    icon = androidx.compose.material.icons.Icons.Rounded.HighQuality,
+                    modifier = if (server == null && lastQuality == 2160) Modifier.focusRequester(first) else Modifier
                 ) { pickQuality(2160) }
-            }
-            opening != null || (sources == null && error == null) -> {
-                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.Center) {
-                    LumioGoogleSpinner(size = 34.dp, stroke = 3.dp)
-                }
             }
             error != null -> {
                 LaunchedEffect(error) { delay(120); runCatching { first.requestFocus() } }
-                Text(error ?: "", color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 18.dp))
+                Text(error ?: "", color = Color.White, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 18.dp))
                 LumioSheetActions {
                     LumioSheetButton("Autre qualité", Modifier.focusRequester(first), primary = true) { quality = null; error = null }
                     LumioSheetButton("Fermer") { close() }
                 }
             }
             else -> {
-                // Étape 2 : les sources, la première déjà sélectionnée → un seul « OK »
-                LaunchedEffect(sources) { delay(150); runCatching { first.requestFocus() } }
-                // Copie figée de la liste : « Autre qualité » remet sources à null pendant que la liste se dessine encore
-                // (lire sources!! ici faisait planter l'appli)
-                val shown = sources.orEmpty()
-                val firstId = shown.firstOrNull()?.id
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.heightIn(max = 420.dp)) {
-                    items(shown, key = { it.id }) { s ->
-                        LumioOption(
-                            title = listOfNotNull(s.res ?: s.quality, s.lang).joinToString(" · ").ifBlank { s.name },
-                            detail = s.name.takeIf { it != s.service },
-                            trailing = listOfNotNull(s.via ?: s.service, s.sizeBytes.takeIf { it > 0 }?.let { formatSize(it) }).joinToString(" · "),
-                            modifier = if (s.id == firstId) Modifier.focusRequester(first) else Modifier
-                        ) {
-                            opening = s.service
-                            scope.launch {
-                                runCatching { client.watchPick(s.id).let { u -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.nuvio.tv.lumio.LumioLan.rewrite(u) } } }
-                                    .onSuccess { url -> close(); onPlay(url, label) }
-                                    .onFailure { opening = null; error = it.message ?: "Source indisponible" }
-                            }
-                        }
-                    }
-                    // La qualité est retenue : on peut en changer ici
-                    item(key = "autre-qualite") {
-                        LumioSheetDivider()
-                        LumioOption(title = "Autre qualité", icon = androidx.compose.material.icons.Icons.Rounded.Tune) {
-                            error = null; quality = null
-                        }
-                    }
+                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.Center) {
+                    LumioGoogleSpinner(size = 34.dp, stroke = 3.dp)
                 }
             }
         }
     }
-}
-
-private fun formatSize(bytes: Long): String {
-    val gb = bytes / 1_073_741_824.0
-    return if (gb >= 1) String.format(java.util.Locale.FRANCE, "%.1f Go", gb) else "${bytes / 1_048_576} Mo"
 }

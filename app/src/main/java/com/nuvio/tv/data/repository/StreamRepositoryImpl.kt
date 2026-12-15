@@ -372,6 +372,8 @@ class StreamRepositoryImpl @Inject constructor(
                             url = w.url, type = if (isTv) "tv" else "movie", tmdbId = tmdb, season = s, episode = e, title = ""
                         )
                         com.nuvio.tv.lumio.LumioStreamSession.byUrl[w.url] = sess
+                        // Reprise : là où on s'était arrêté, sur n'importe quel appareil
+                        if (w.positionMs > 0L) com.nuvio.tv.lumio.LumioResume.byUrl[w.url] = w.positionMs
                         if (quality == 1080) com.nuvio.tv.lumio.LumioStreamSession.current = sess
                         val label = listOfNotNull("Lumio · streaming ${if (quality == 2160) "4K" else "1080p"}", w.origin.ifBlank { null }).joinToString(" · ")
                         resultChannel.send(

@@ -766,16 +766,18 @@ internal fun PlayerRuntimeController.tryApplyPendingResumeProgress(player: Playe
 }
 
 internal fun PlayerRuntimeController.resolvePendingInitialResumePosition(): Long {
-    val saved = pendingResumeProgress ?: return 0L
+    // Lumio : position gardée par le serveur (regardé sur un autre appareil) → on reprend là, si c'est plus loin
+    val lumio = com.nuvio.tv.lumio.LumioResume.get(currentStreamUrl)
+    val saved = pendingResumeProgress ?: return lumio
     val target = when {
         saved.duration > 0L -> saved.resolveResumePosition(saved.duration)
         saved.position > 0L -> saved.position
         else -> 0L
     }
-    if (target <= 0L && saved.progressPercent == null) {
+    if (target <= 0L && saved.progressPercent == null && lumio <= 0L) {
         clearPendingInitialResumePosition()
     }
-    return target.coerceAtLeast(0L)
+    return maxOf(target, lumio).coerceAtLeast(0L)
 }
 
 internal fun PlayerRuntimeController.clearPendingInitialResumePosition() {
