@@ -780,6 +780,8 @@ class PlayerRuntimeController(
         observeEpisodeOptionsOverlayStyle()
         // Lumio : Live TV — rouvre la chaîne si l'image se fige
         startLumioLiveWatchdog()
+        // Lumio : films / séries — relance l'image quand elle se fige et que le son continue
+        startLumioFreezeWatchdog()
         observeEpisodeWatchProgress()
         observeTorrentSettings()
         observeStreamBadgeSettings()
