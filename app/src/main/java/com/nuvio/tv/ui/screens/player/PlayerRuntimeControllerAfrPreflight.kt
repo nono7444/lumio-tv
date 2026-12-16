@@ -44,7 +44,10 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
     if (isStale()) return
     mpvDelayStartAfterAfrSwitch = false
 
-    if (frameRateMatchingMode == FrameRateMatchingMode.OFF) {
+    // Lumio : pas de changement de fréquence d'image en Live TV. Chaque chaîne ferait passer l'écran en 50 Hz,
+    // et un projecteur ou une TV se reconnecte alors (écran noir, « HDMI 1080P ») à chaque zapping.
+    val lumioLive = url.contains("/api/iptv/r/") || isLumioLiveStream()
+    if (frameRateMatchingMode == FrameRateMatchingMode.OFF || lumioLive) {
         _uiState.update {
             it.clearFrameRateDetection().copy(afrProbeRunning = false)
         }
