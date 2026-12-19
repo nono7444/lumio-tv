@@ -247,12 +247,8 @@ fun PlayerScreen(
     val postPlayRecommendationFocusRequester = remember { FocusRequester() }
     val postPlayRecommendationPlayerWindowFocusRequester = remember { FocusRequester() }
     var skipButtonActuallyVisible by remember { mutableStateOf(false) }
-    // Lumio : chaîne IPTV (relais du serveur) → pas d'intro ni d'écran de chargement, l'image arrive directement
+    // Lumio : chaîne IPTV (relais du serveur) → pas d'écran de chargement, l'image arrive directement
     val lumioLive = remember { (uiState.currentStreamUrl ?: "").contains("/api/iptv/") }
-    var lumioIntro by remember { mutableStateOf(com.nuvio.tv.lumio.LumioMode.ENABLED && !lumioLive) }
-    var introPaused by remember { mutableStateOf(false) }
-    // Fin de l'intro atteinte : le film ne doit plus être remis en pause
-    var introRevealed by remember { mutableStateOf(false) }
     // Lumio : le bouton « Sources » ouvre le choix de la qualité
     var showLumioQuality by remember { mutableStateOf(false) }
     var restoreStreamInfoFocus by remember { mutableStateOf(false) }
@@ -1357,38 +1353,6 @@ fun PlayerScreen(
                 .fillMaxSize()
                 .zIndex(2f)
         )
-
-        // Lumio : animation d'ouverture « L » avant chaque lecture. Si la vidéo démarre pendant l'animation,
-        // elle attend en pause et repart à la fin (on ne rate pas le début).
-        if (lumioIntro) {
-            LaunchedEffect(uiState.isPlaying) {
-                if (uiState.isPlaying && !introPaused && !introRevealed) {
-                    introPaused = true
-                    viewModel.onEvent(PlayerEvent.OnPlayPause)
-                    viewModel.hideControls()
-                }
-            }
-            LumioIntro(
-                // Fin de l'intro : le film repart dessous pendant que l'intro se fond dedans
-                onReveal = {
-                    introRevealed = true
-                    if (introPaused) {
-                        introPaused = false
-                        viewModel.onEvent(PlayerEvent.OnPlayPause)
-                        viewModel.hideControls()
-                    }
-                },
-                onDone = {
-                    lumioIntro = false
-                    if (introPaused) {
-                        introPaused = false
-                        viewModel.onEvent(PlayerEvent.OnPlayPause)
-                        viewModel.hideControls()
-                    }
-                },
-                modifier = Modifier.fillMaxSize().zIndex(3f)
-            )
-        }
 
         if (uiState.playbackIssueReportsEnabled &&
             uiState.showLoadingOverlay &&

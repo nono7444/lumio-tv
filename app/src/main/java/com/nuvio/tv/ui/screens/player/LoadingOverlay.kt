@@ -62,6 +62,11 @@ fun LoadingOverlay(
     progress: Float? = null,
     modifier: Modifier = Modifier
 ) {
+    // Lumio : écran d'attente simple (affiche floutée, roue, titre), le même que sur l'appli téléphone
+    if (com.nuvio.tv.lumio.LumioMode.ENABLED) {
+        LumioPlayLoading(visible = visible, backdropUrl = backdropUrl, title = title, message = message, modifier = modifier)
+        return
+    }
     var logoLoadFailed by remember(logoUrl) { mutableStateOf(false) }
     val showLogo = !logoUrl.isNullOrBlank() && !logoLoadFailed
 
